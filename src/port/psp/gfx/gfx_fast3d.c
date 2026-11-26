@@ -45,6 +45,18 @@
 #endif
 #include "segmented_address.h"
 #include "sys_matrix.h"
+#include "oot_psp_me_render.h"
+#include "oot_psp_me_render_tu.h"
+
+/* Segment table as it stood when the graphics task was submitted. With the
+ * Media Engine renderer the game may already be updating gSegments for the
+ * next tick; synchronous rendering captures the identical table. */
+static uintptr_t sGfxTaskSegments[NUM_SEGMENTS];
+
+void gfx_set_task_segments(const uintptr_t* segments) {
+    memcpy(sGfxTaskSegments, segments, sizeof(sGfxTaskSegments));
+}
+#define gSegments sGfxTaskSegments
 
 #define STRINGIFY(x) #x
 #define TOSTRING(x) STRINGIFY(x)
@@ -153,6 +165,133 @@ extern uint32_t gfx_clip_to_hyperplane_vfpu(struct LoadedVertex *dest, const str
                                             const float plane[4], uint32_t inCount);
 extern void gfx_transform_vertices_vfpu(struct LoadedVertex* dest, const Vtx* source, uint32_t count,
                                         const struct GfxVfpuTransformState* state);
+
+/* Scalar transcriptions of gfx_transform_vfpu.s and gfx_clip_vfpu.s for the
+ * Media Engine, which has no VFPU. They write the same fields; reciprocals
+ * are exact divisions (test_psp_vertex_pipeline.py compares them). */
+static void gfx_transform_vertices_scalar(struct LoadedVertex* dest, const Vtx* source, uint32_t count,
+                                          const struct GfxVfpuTransformState* state) {
+    const float (*m)[4] = state->model;
+    const float (*p)[4] = state->projection;
+
+    for (; count != 0; count--, dest++, source++) {
+        const uint8_t* raw = (const uint8_t*)source;
+        int16_t ob[3];
+        float model[4];
+        float clip[4];
+        uint8_t fog = 0;
+        int i;
+
+        memcpy(ob, raw, sizeof(ob));
+        for (i = 0; i < 4; i++) {
+            model[i] = (float)ob[0] * m[0][i] + (float)ob[1] * m[1][i] + (float)ob[2] * m[2][i] + m[3][i];
+        }
+        for (i = 0; i < 4; i++) {
+            clip[i] = model[0] * p[0][i] + model[1] * p[1][i] + model[2] * p[2][i] + model[3] * p[3][i];
+        }
+        dest->x = model[0];
+        dest->y = model[1];
+        dest->z = model[2];
+        dest->w = model[3];
+        dest->_x = clip[0];
+        dest->_y = clip[1];
+        dest->_z = clip[2];
+        dest->_w = clip[3];
+        dest->color.a = raw[15];
+        if (state->fog_enabled && !(clip[3] <= 0.0f)) {
+            float f = (clip[2] / clip[3]) * state->fog_mul + state->fog_offset;
+            f = f < 0.0f ? 0.0f : (f > 255.0f ? 255.0f : f);
+            fog = (uint8_t)(int32_t)f;
+        }
+        dest->fog_alpha = fog;
+        if (state->lighting_enabled) {
+            const float nx = (float)(int8_t)raw[12];
+            const float ny = (float)(int8_t)raw[13];
+            const float nz = (float)(int8_t)raw[14];
+            for (i = 0; i < 3; i++) {
+                dest->normal[i] = nx * m[0][i] + ny * m[1][i] + nz * m[2][i];
+            }
+        } else {
+            dest->normal[0] = dest->normal[1] = dest->normal[2] = 0.0f;
+        }
+        dest->lighting = 0; /* the VFPU stores a zero fourth normal lane here */
+    }
+}
+
+static inline uint8_t gfx_clip_lerp_byte(uint32_t from, uint32_t to, float t) {
+    return (uint8_t)(int32_t)((float)from + ((float)to - (float)from) * t);
+}
+
+static void gfx_clip_intersect_scalar(struct LoadedVertex* out, const struct LoadedVertex* b,
+                                      const struct LoadedVertex* a, float t) {
+    int i;
+
+    out->x = b->x + (a->x - b->x) * t;
+    out->y = b->y + (a->y - b->y) * t;
+    out->z = b->z + (a->z - b->z) * t;
+    out->w = b->w + (a->w - b->w) * t;
+    out->_x = b->_x + (a->_x - b->_x) * t;
+    out->_y = b->_y + (a->_y - b->_y) * t;
+    out->_z = b->_z + (a->_z - b->_z) * t;
+    out->_w = b->_w + (a->_w - b->_w) * t;
+    out->u = b->u + (a->u - b->u) * t;
+    out->v = b->v + (a->v - b->v) * t;
+    for (i = 0; i < 3; i++) {
+        out->normal[i] = b->normal[i] + (a->normal[i] - b->normal[i]) * t;
+    }
+    out->lighting = b->lighting;
+    out->color.r = gfx_clip_lerp_byte(b->color.r, a->color.r, t);
+    out->color.g = gfx_clip_lerp_byte(b->color.g, a->color.g, t);
+    out->color.b = gfx_clip_lerp_byte(b->color.b, a->color.b, t);
+    out->color.a = gfx_clip_lerp_byte(b->color.a, a->color.a, t);
+    out->clip_rej = 0;
+    out->fog_alpha = gfx_clip_lerp_byte(b->fog_alpha, a->fog_alpha, t);
+}
+
+static uint32_t gfx_clip_to_hyperplane_scalar(struct LoadedVertex* dest, const struct LoadedVertex* source,
+                                              const float plane[4], uint32_t inCount) {
+    const union { uint32_t bits; float value; } epsilon = { 0x322BCC77U };
+    const struct LoadedVertex* b;
+    float bDot;
+    uint32_t outCount = 0;
+    uint32_t i;
+
+    if (inCount == 0) {
+        return 0;
+    }
+    b = &source[0];
+    bDot = b->_x * plane[0] + b->_y * plane[1] + b->_z * plane[2] + b->_w * plane[3];
+    for (i = 1; i <= inCount; i++) {
+        const struct LoadedVertex* a = &source[i % inCount];
+        const float aDot = a->_x * plane[0] + a->_y * plane[1] + a->_z * plane[2] + a->_w * plane[3];
+
+        if (aDot > epsilon.value) {
+            if (!(bDot > epsilon.value)) {
+                gfx_clip_intersect_scalar(dest++, b, a, bDot / (bDot - aDot));
+                outCount++;
+            }
+        } else {
+            if (bDot > epsilon.value) {
+                gfx_clip_intersect_scalar(dest++, b, a, bDot / (bDot - aDot));
+                outCount++;
+            }
+            *dest++ = *a;
+            outCount++;
+        }
+        b = a;
+        bDot = aDot;
+    }
+    return outCount;
+}
+
+static inline void gfx_transform_vertices(struct LoadedVertex* dest, const Vtx* source, uint32_t count,
+                                          const struct GfxVfpuTransformState* state) {
+    if (OotPspMeRender_OnMe()) {
+        gfx_transform_vertices_scalar(dest, source, count, state);
+        return;
+    }
+    gfx_transform_vertices_vfpu(dest, source, count, state);
+}
 #endif
 
 typedef struct VertexColor {
@@ -1257,6 +1396,9 @@ static uint32_t clipToHyperPlane( struct LoadedVertex *dest, const struct Loaded
 		return 0;
 	}
 
+	if (OotPspMeRender_OnMe()) {
+		return gfx_clip_to_hyperplane_scalar(dest, source, plane, inCount);
+	}
 	return gfx_clip_to_hyperplane_vfpu(dest, source, plane, inCount);
 #else
 	uint32_t outCount;
@@ -3632,8 +3774,34 @@ static uint32_t gfx_capture_lighting(void) {
     return 0;
 }
 
+static void calculate_normal_dir_scalar(const Light_t *light, float coeffs[3]) {
+    float light_dir[3] = {
+        light->dir[0] / 127.0f,
+        light->dir[1] / 127.0f,
+        light->dir[2] / 127.0f
+    };
+    const float (*matrix)[4] = rsp.modelview_matrix_stack[rsp.modelview_matrix_stack_size - 1];
+    float dot;
+
+    coeffs[0] = light_dir[0] * matrix[0][0] + light_dir[1] * matrix[0][1] + light_dir[2] * matrix[0][2];
+    coeffs[1] = light_dir[0] * matrix[1][0] + light_dir[1] * matrix[1][1] + light_dir[2] * matrix[1][2];
+    coeffs[2] = light_dir[0] * matrix[2][0] + light_dir[1] * matrix[2][1] + light_dir[2] * matrix[2][2];
+
+    dot = coeffs[0] * coeffs[0] + coeffs[1] * coeffs[1] + coeffs[2] * coeffs[2];
+    if (dot > 0.00001f) {
+        const float scale = 1.0f / sqrtf(dot);
+        coeffs[0] *= scale;
+        coeffs[1] *= scale;
+        coeffs[2] *= scale;
+    }
+}
+
 static void calculate_normal_dir(const Light_t *light, float coeffs[3]) {
 #if defined(TARGET_PSP)
+    if (OotPspMeRender_OnMe()) {
+        calculate_normal_dir_scalar(light, coeffs);
+        return;
+    }
     const float (*matrix)[4] = rsp.modelview_matrix_stack[rsp.modelview_matrix_stack_size - 1];
     const int32_t dirX = light->dir[0];
     const int32_t dirY = light->dir[1];
@@ -3697,29 +3865,23 @@ static void calculate_normal_dir(const Light_t *light, float coeffs[3]) {
             : "memory");
     }
 #else
-    float light_dir[3] = {
-        light->dir[0] / 127.0f,
-        light->dir[1] / 127.0f,
-        light->dir[2] / 127.0f
-    };
-    const float (*matrix)[4] = rsp.modelview_matrix_stack[rsp.modelview_matrix_stack_size - 1];
-    float dot;
-
-    coeffs[0] = light_dir[0] * matrix[0][0] + light_dir[1] * matrix[0][1] + light_dir[2] * matrix[0][2];
-    coeffs[1] = light_dir[0] * matrix[1][0] + light_dir[1] * matrix[1][1] + light_dir[2] * matrix[1][2];
-    coeffs[2] = light_dir[0] * matrix[2][0] + light_dir[1] * matrix[2][1] + light_dir[2] * matrix[2][2];
-
-    dot = coeffs[0] * coeffs[0] + coeffs[1] * coeffs[1] + coeffs[2] * coeffs[2];
-    if (dot > 0.00001f) {
-        const float scale = 1.0f / sqrtf(dot);
-        coeffs[0] *= scale;
-        coeffs[1] *= scale;
-        coeffs[2] *= scale;
-    }
+    calculate_normal_dir_scalar(light, coeffs);
 #endif
 }
 
 static void gfx_matrix_mul(float res[4][4], const float a[4][4], const float b[4][4]) {
+    if (OotPspMeRender_OnMe()) {
+        float out[4][4];
+
+        for (int row = 0; row < 4; row++) {
+            for (int col = 0; col < 4; col++) {
+                out[row][col] = a[row][0] * b[0][col] + a[row][1] * b[1][col] + a[row][2] * b[2][col] +
+                                a[row][3] * b[3][col];
+            }
+        }
+        memcpy(res, out, sizeof(out));
+        return;
+    }
     __asm__ volatile(
         "lv.q C000, 0(%[b])\n"
         "lv.q C010, 16(%[b])\n"
@@ -4041,7 +4203,7 @@ static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
             (geometryMode & G_LIGHTING) != 0,
         };
 
-        gfx_transform_vertices_vfpu(&rsp.loaded_vertices[dest_index], vertices, n_vertices, &transformState);
+        gfx_transform_vertices(&rsp.loaded_vertices[dest_index], vertices, n_vertices, &transformState);
     }
 #endif
     if ((geometryMode & G_LIGHTING) && (geometryMode & G_TEXTURE_GEN) && rsp.lights_changed) {
@@ -4203,6 +4365,15 @@ static inline __attribute__((always_inline)) float gfx_triangle_cross_homogeneou
         uint32_t bits;
         float value;
     } cross;
+
+    if (OotPspMeRender_OnMe()) {
+        const float ax = v1->_x * v2->_w - v2->_x * v1->_w;
+        const float ay = v1->_y * v2->_w - v2->_y * v1->_w;
+        const float bx = v3->_x * v2->_w - v2->_x * v3->_w;
+        const float by = v3->_y * v2->_w - v2->_y * v3->_w;
+
+        return ax * by - ay * bx;
+    }
 
     /* Each source vector is (_x, _y, _z, _w).  Compute the 2D determinant
      * after homogeneous projection without scalar divides. */
@@ -7106,7 +7277,7 @@ static void gfx_native_materialize(uint64_t mask) {
             struct LoadedVertex* d = &rsp.loaded_vertices[j];
             const Vtx* source = &p->mesh->source[p->mesh->final[j]];
             const Vtx_t* v = &source->v;
-            gfx_transform_vertices_vfpu(d, source, 1, &state);
+            gfx_transform_vertices(d, source, 1, &state);
             d->_x *= p->aspect;
             d->w = d->_w;
             d->u = (int16_t)((v->tc[0] * p->s) >> 16);
@@ -7321,6 +7492,10 @@ static GFX_DL_HANDLER bool gfx_native_try(Gfx** cursor) {
 #define gfx_native_try(cursor) false
 #endif
 
+#if OOT_PSP_ME_RENDER
+static uint32_t sGfxYieldTick;
+#endif
+
 static void gfx_run_dl(Gfx* cmd) {
 #define GFX_DL_RETURN_STACK_SIZE 64
     Gfx* returnStack[GFX_DL_RETURN_STACK_SIZE];
@@ -7332,6 +7507,12 @@ static void gfx_run_dl(Gfx* cmd) {
 
     for (;;) {
         uint32_t opcode = cmd->words.w0 >> 24;
+#if OOT_PSP_ME_RENDER
+        /* An audio job waits at most a few hundred commands for the ME. */
+        if ((++sGfxYieldTick & 255U) == 0) {
+            OotPspMeRender_Yield();
+        }
+#endif
 #if defined(TARGET_PSP) && defined(OOTDEBUG)
         sPerformanceCommandCount++;
 #endif
@@ -7823,6 +8004,15 @@ void gfx_start_frame(void) {
     gfx_wapi->handle_events();
 }
 
+/* Interpret one display list into the open GU list. Allegrex starts and
+ * finishes the frame around it (gfx_run); with PSP_ME_RENDER this body runs
+ * on the Media Engine (oot_psp_me_render.c). */
+void gfx_run_body(void* commands) {
+    OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_DL);
+    gfx_run_dl((Gfx*)commands);
+    gfx_flush();
+}
+
 void gfx_run(Gfx *commands) {
     OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_FRAME);
 #if defined(TARGET_PSP) && defined(OOTDEBUG)
@@ -7851,11 +8041,7 @@ void gfx_run(Gfx *commands) {
 #if defined(TARGET_PSP) && defined(OOTDEBUG)
     displayListStartUsec = OotPspPerformance_Now();
 #endif
-    {
-        OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_DL);
-        gfx_run_dl(commands);
-        gfx_flush();
-    }
+    OotPspMeRender_ExecuteBody(commands);
 #if defined(TARGET_PSP) && defined(OOTDEBUG)
     displayListEndUsec = OotPspPerformance_Now();
 #endif

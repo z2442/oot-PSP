@@ -103,6 +103,8 @@ static void sceKernelDcacheWritebackRange(const void* p, unsigned int n) { (void
 static void sceKernelDcacheInvalidateRange(const void* p, unsigned int n) {
     assert(((uintptr_t)p & 63) == 0 && (n & 63) == 0); scInvalidations++;
 }
+static int onMe; /* the caller is an ME-rendered frame */
+static int OotPspMeRender_OnMe(void) { return onMe; }
 static uint32_t clockUs;
 static uint32_t sceKernelGetSystemTimeLow(void) { return clockUs += 30000; }
 '''
@@ -335,7 +337,26 @@ static void check_protocol(void) {
     assert(gfx_psp_me_tex_stall_limit(gu_list->current) == gu_list->current);
     assert(!gfx_psp_me_tex_upload(&big, NULL, 0, GU_PSM_8888));
     new_list();
-    printf("protocol: gating, takeover, both claim races, ring wrap, budget, offline worker and conflicts\n");
+    /* A frame rendered on the ME converts inline: no job, no gate, no
+     * Allegrex cache calls, and the GE copy follows immediately. */
+    gfx_psp_me_tex_me_online();
+    onMe = 1;
+    uint32_t head = sh->control.head;
+    writebacks = scWritebacks; unsigned invalidations = meInvalidations;
+    gu_list->current = commands;
+    assert(gfx_psp_me_tex_upload(&d, NULL, 0, GU_PSM_5551));
+    assert(sh->control.head == head && scWritebacks == writebacks && meInvalidations == invalidations + 1);
+    assert(commands[0] == CMD_TEXSYNC && commands[1] == CMD_COPY && commands[2] == CMD_TEXSYNC &&
+           commands[3] == CMD_TEXFLUSH && commands[4] == (0xC2000000U | 7));
+    assert(gfx_psp_me_tex_stall_limit(gu_list->current) == gu_list->current);
+    run_ge_copies(); expect_texture(&d, NULL);
+    gfx_psp_me_tex_me_offline(); /* the ME's own frames do not need the worker flag */
+    assert(gfx_psp_me_tex_upload(&d, NULL, 0, GU_PSM_5551));
+    run_ge_copies(); expect_texture(&d, NULL);
+    onMe = 0;
+    new_list();
+    printf("protocol: gating, takeover, both claim races, ring wrap, budget, offline worker, conflicts and "
+           "inline ME-frame conversion\n");
 }
 
 int main(void) {

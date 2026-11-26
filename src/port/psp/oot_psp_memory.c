@@ -1,4 +1,5 @@
 #include "oot_psp_memory.h"
+#include "oot_psp_me_render.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -10,7 +11,8 @@ void* OotPsp_MemcpyVfpu(void* dst, const void* src, size_t size) {
     uint32_t* dst32;
     const uint32_t* src32;
 
-    if ((size < 16) || ((((uintptr_t)src8 ^ (uintptr_t)dst8) & 3) != 0)) {
+    /* The Media Engine has no VFPU (renderer code can run there). */
+    if ((size < 16) || ((((uintptr_t)src8 ^ (uintptr_t)dst8) & 3) != 0) || OotPspMeRender_OnMe()) {
         return memcpy(dst, src, size);
     }
 

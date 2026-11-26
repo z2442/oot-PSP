@@ -45,6 +45,22 @@ static void OotPspRenderer_Init(void) {}
 static int OotPspVideo_GetFrameRate(void) { return fps; }
 static int OotPspFrameInterpolation_HasSample(void) { return sample; }
 static void OotPspFrameInterpolation_SetFraction(float value) { fraction=value; }
+#define M_AUDTASK 2
+#define NUM_SEGMENTS 16
+static uintptr_t gSegments[NUM_SEGMENTS];
+/* The synchronous scheduler path: no Media Engine renderer is active. */
+typedef struct { uintptr_t segments[16]; unsigned interpolationCurrent, interpolationPrevious;
+                 int interpolationValid; } OotPspMeRenderTaskState;
+static int OotPspMeRender_Enqueue(void* task, const OotPspMeRenderTaskState* state) { (void)task;(void)state;return 0; }
+static void OotPspMeRender_WaitIdle(void) {}
+static const uintptr_t* boundSegments;
+static void OotPspRenderer_SetTaskSegments(const uintptr_t* segments) { boundSegments=segments; }
+static void OotPspFrameInterpolation_CaptureRender(unsigned* current, unsigned* previous, int* valid) {
+    *current=1;*previous=0;*valid=OotPspFrameInterpolation_HasSample();
+}
+static void OotPspFrameInterpolation_BindRender(unsigned current, unsigned previous, int valid) {
+    (void)current;(void)previous;(void)valid;
+}
 static void OotPspRenderer_RenderTask(const OSTask* task) {
     (void)task;
     renderTimes[rendered]=now; renderFractions[rendered++]=fraction; now+=renderCost;

@@ -8,6 +8,7 @@
 #include <pspge.h>
 #include <pspgu.h>
 #include <pspkernel.h>
+#include "oot_psp_me_render_tu.h"
 
 /* PSPSDK's GuDisplayList prefix (src/gu/guInternal.h). Only the live command
  * cursor is accessed; the SDK still owns contexts, object stacks and finishes.
@@ -224,4 +225,31 @@ void gfx_psp_submit_draw_array(int primitive, int format, int count, const void*
     }
     /* SDK sceGuFinish publishes any tail below the thresholds before sync.
      * Object scopes retain the SDK's own publication on sceGuEndObject. */
+}
+
+void gfx_psp_submit_emit_copy(const void* src, void* dst, size_t size) {
+    /* A contiguous copy as rows of 16-bit pixels. Texture storage is a
+     * multiple of 16 bytes; rows are at most 1024 bytes (512 pixels) and the
+     * buffer width a multiple of 8 pixels. */
+    size_t rowBytes = 1024;
+    const unsigned char* from = src;
+    unsigned char* to = dst;
+    size_t rows;
+
+    while (rowBytes > 16 && (size % rowBytes) != 0) {
+        rowBytes >>= 1;
+    }
+    rows = size / rowBytes;
+    sceGuTexSync();
+    while (rows != 0) {
+        const size_t count = rows > 512 ? 512 : rows;
+        const int widthPixels = (int)(rowBytes / 2);
+
+        sceGuCopyImage(GU_PSM_4444, 0, 0, widthPixels, (int)count, widthPixels, (void*)from, 0, 0, widthPixels, to);
+        from += count * rowBytes;
+        to += count * rowBytes;
+        rows -= count;
+    }
+    sceGuTexSync();
+    sceGuTexFlush();
 }

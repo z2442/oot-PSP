@@ -45,6 +45,8 @@ static unsigned waits,syncs,saves,restores,routes,framebufs,invalidations,interp
 static int failSave,failRoute,failRestore,failFramebuf;
 static void* front;
 static void OotPspVideoThread_Wait(void) {waits++;}
+/* The facade's idle wait: no Media Engine frame, then the video worker. */
+static void OotPspRenderer_WaitIdle(void) {OotPspVideoThread_Wait();}
 static void sceGuSync(int mode,int what) {assert(mode==0 && what==0);syncs++;}
 static void OotPspFrameInterpolation_Reset(void) {interpolationResets++;}
 static void SchedPsp_ResetGfxPacing(void) {pacingResets++;}

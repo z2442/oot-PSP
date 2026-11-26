@@ -1198,6 +1198,9 @@ PSP_GFX_DIAGNOSTICS ?= 0
 PSP_FAST_SQRT ?= 1
 PSP_OOTDEBUG ?= 0
 PSP_ZONE_PROFILE ?= 0
+# Render display lists on the Media Engine while Allegrex runs the next game
+# tick (docs/psp-me-render.md). On by default; needs PSP_AUDIO_MEDIA_ENGINE=1
+# and is turned off automatically for no-ME and gprof builds unless set explicitly.
 PSP_AUDIO_ME_OPT_CFLAGS ?= -O3 -finline-functions
 PSP_AUDIO_CPU_OPT_CFLAGS ?= -O3 -finline-functions
 PSP_GFX_HOT_OPT_CFLAGS ?= -O3 -finline-functions
@@ -1232,6 +1235,26 @@ PSP_PORT_ZONE_PROFILE_VARIANT :=
 ifneq ($(PSP_PORT_ZONE_PROFILE_ENABLED),)
 PSP_PORT_ZONE_PROFILE_VARIANT := -zones
 endif
+ifeq ($(origin PSP_ME_RENDER),undefined)
+ifeq ($(PSP_AUDIO_MEDIA_ENGINE)$(PSP_PORT_GPROF_ENABLED),1)
+PSP_ME_RENDER := 1
+else
+PSP_ME_RENDER := 0
+endif
+endif
+PSP_PORT_ME_RENDER_ENABLED := $(filter 1 ON on TRUE true YES yes,$(PSP_ME_RENDER))
+PSP_PORT_ME_RENDER_VARIANT :=
+ifneq ($(PSP_PORT_ME_RENDER_ENABLED),)
+ifeq ($(PSP_AUDIO_MEDIA_ENGINE),0)
+$(error PSP_ME_RENDER=1 needs PSP_AUDIO_MEDIA_ENGINE=1: the audio worker loop hosts Media Engine frames)
+endif
+ifneq ($(PSP_PORT_GPROF_ENABLED),)
+$(error PSP_ME_RENDER=1 cannot be combined with PSP_ENABLE_GPROF=1: -pg code cannot run on the Media Engine)
+endif
+else ifeq ($(PSP_AUDIO_MEDIA_ENGINE)$(PSP_PORT_GPROF_ENABLED),1)
+# Opting out of the default renderer gets its own build dir so objects don't mix.
+PSP_PORT_ME_RENDER_VARIANT := -no-me-render
+endif
 PSP_PORT_AUDIO_DIAGNOSTICS_ENABLED := $(filter 1 ON on TRUE true YES yes,$(PSP_AUDIO_DIAGNOSTICS))
 PSP_PORT_WAKE_DIAGNOSTICS_ENABLED := $(filter 1 ON on TRUE true YES yes,$(PSP_WAKE_DIAGNOSTICS))
 ifneq ($(PSP_PORT_AUDIO_DIAGNOSTICS_ENABLED),)
@@ -1246,7 +1269,7 @@ endif
 ifneq ($(PSP_PORT_GPROF_ENABLED),)
 PSP_PORT_DEFAULT_BUILD_DIR := build/psp-port-gprof$(PSP_PORT_AUDIO_ME_VARIANT)$(PSP_PORT_AUDIO_MIXER_VARIANT)$(PSP_PORT_AUDIO_SRC_VARIANT)$(PSP_PORT_AUDIO_DIAGNOSTICS_VARIANT)$(PSP_PORT_OOTDEBUG_VARIANT)$(PSP_PORT_WAKE_DIAGNOSTICS_VARIANT)$(PSP_PORT_ZONE_PROFILE_VARIANT)/$(VERSION)
 else
-PSP_PORT_DEFAULT_BUILD_DIR := build/psp-port$(PSP_PORT_AUDIO_ME_VARIANT)$(PSP_PORT_AUDIO_MIXER_VARIANT)$(PSP_PORT_AUDIO_SRC_VARIANT)$(PSP_PORT_AUDIO_DIAGNOSTICS_VARIANT)$(PSP_PORT_OOTDEBUG_VARIANT)$(PSP_PORT_WAKE_DIAGNOSTICS_VARIANT)$(PSP_PORT_ZONE_PROFILE_VARIANT)/$(VERSION)
+PSP_PORT_DEFAULT_BUILD_DIR := build/psp-port$(PSP_PORT_AUDIO_ME_VARIANT)$(PSP_PORT_AUDIO_MIXER_VARIANT)$(PSP_PORT_AUDIO_SRC_VARIANT)$(PSP_PORT_AUDIO_DIAGNOSTICS_VARIANT)$(PSP_PORT_OOTDEBUG_VARIANT)$(PSP_PORT_WAKE_DIAGNOSTICS_VARIANT)$(PSP_PORT_ZONE_PROFILE_VARIANT)$(PSP_PORT_ME_RENDER_VARIANT)/$(VERSION)
 endif
 PSP_PORT_BUILD_DIR ?= $(PSP_PORT_DEFAULT_BUILD_DIR)
 PSP_PORT_PSPSDK := $(shell psp-config -p 2>/dev/null)
@@ -1455,6 +1478,7 @@ PSP_PORT_RUNTIME_SOURCES := \
 	src/port/psp/oot_psp_frame_interpolation.c \
 	src/port/psp/oot_psp_home_menu.c \
 	src/port/psp/oot_psp_memory.c \
+	src/port/psp/oot_psp_me_render.c \
 	src/port/psp/oot_psp_mixer.c \
 	src/port/psp/oot_psp_performance.c \
 	src/port/psp/oot_psp_renderer.c \
@@ -1616,6 +1640,7 @@ PSP_PORT_DEFINES := \
 	-DOOT_PSP_AUDIO_SOURCE_FREQUENCY=$(PSP_AUDIO_SOURCE_FREQUENCY) \
 	-DOOT_PSP_AUDIO_HARDWARE_SRC=$(PSP_AUDIO_HARDWARE_SRC) \
 	-DOOT_PSP_AUDIO_MEDIA_ENGINE=$(PSP_AUDIO_MEDIA_ENGINE) \
+	-DOOT_PSP_ME_RENDER=$(if $(PSP_PORT_ME_RENDER_ENABLED),1,0) \
 	-DOOT_PSP_AUDIO_MIXER_VME=$(PSP_AUDIO_MIXER_VME) \
 	-DOOT_PSP_AUDIO_MIXER_FAST=$(PSP_AUDIO_MIXER_FAST) \
 	-DOOT_PSP_AUDIO_MIXER_VERIFY=$(PSP_AUDIO_MIXER_VERIFY) \
@@ -1680,9 +1705,15 @@ PSP_PORT_LDFLAGS := -pg -g -Wl,-T$(PSP_PORT_GPROF_LINKER_SCRIPT) -Wl,-q -Wl,-zma
 	-Wl,-u,module_info -Wl,-u,sceKernelChangeThreadPriority -Wl,-u,ootPspDveImport -Wl,-u,ootPspMeKcallImport \
 	$(PSP_PORT_LIBS)
 else
+PSP_PORT_LINKER_SCRIPT := $(PSP_PORT_PSPSDK)/lib/linkfile.prx
 PSP_PORT_LINKER_DEPS :=
+ifneq ($(PSP_PORT_ME_RENDER_ENABLED),)
+# Renderer data in cache-line-isolated regions (tools/psp_me_render_ld.py).
+PSP_PORT_LINKER_SCRIPT := $(PSP_PORT_BUILD_DIR)/linkfile.merender
+PSP_PORT_LINKER_DEPS := $(PSP_PORT_LINKER_SCRIPT)
+endif
 PSP_PORT_EXTRA_LINK_OBJECTS :=
-PSP_PORT_LDFLAGS := -specs=$(PSP_PORT_PSPSDK)/lib/prxspecs -Wl,-q,-T$(PSP_PORT_PSPSDK)/lib/linkfile.prx \
+PSP_PORT_LDFLAGS := -specs=$(PSP_PORT_PSPSDK)/lib/prxspecs -Wl,-q,-T$(PSP_PORT_LINKER_SCRIPT) \
 	-Wl,-zmax-page-size=128 -Wl,--gc-sections -Wl,-u,module_info -Wl,-u,sceKernelChangeThreadPriority \
 	-Wl,-u,ootPspDveImport -Wl,-u,ootPspMeKcallImport \
 	$(PSP_PORT_PSPSDK)/lib/prxexports.o $(PSP_PORT_LIBS)
@@ -1801,6 +1832,7 @@ $(PSP_PORT_BUILD_DIR)/src/port/psp/oot_psp_audio_backend.o: PSP_PORT_CFLAGS := $
 $(PSP_PORT_BUILD_DIR)/src/port/psp/oot_psp_mixer.o: PSP_PORT_CFLAGS := $(PSP_PORT_AUDIO_ME_CFLAGS)
 # Runs on the Media Engine: no -pg instrumentation.
 $(PSP_PORT_BUILD_DIR)/src/port/psp/gfx/gfx_psp_me_tex.o: PSP_PORT_CFLAGS := $(PSP_PORT_AUDIO_ME_CFLAGS)
+$(PSP_PORT_BUILD_DIR)/src/port/psp/oot_psp_me_render.o: PSP_PORT_CFLAGS := $(PSP_PORT_AUDIO_ME_CFLAGS)
 
 
 $(PSP_PORT_BUILD_MODE_STAMP): FORCE
@@ -1815,6 +1847,10 @@ $(PSP_PORT_LIBRARY): $(PSP_PORT_BUILD_MODE_STAMP) $(PSP_PORT_RUNTIME_OBJECTS) $(
 	$(file >$@.rsp,$(filter-out $(PSP_PORT_BUILD_MODE_STAMP),$^))
 	$(RM) $@
 	$(PSP_PORT_AR) rcs $@ @$@.rsp
+
+$(PSP_PORT_BUILD_DIR)/linkfile.merender: $(PSP_PORT_PSPSDK)/lib/linkfile.prx tools/psp_me_render_ld.py
+	@mkdir -p $(dir $@)
+	python3 tools/psp_me_render_ld.py $< $@
 
 $(PSP_PORT_GPROF_LINKER_SCRIPT): $(PSP_PORT_GPROF_LINKER_SOURCE)
 	@mkdir -p $(dir $@)

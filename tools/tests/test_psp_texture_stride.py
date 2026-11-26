@@ -33,6 +33,14 @@ static void swizzle_fast(unsigned char* out, const unsigned char* in, unsigned i
     (void)out; (void)in; (void)width; (void)height;
     assert(0); /* These narrow uploads must use the actual linear fallback. */
 }
+/* Host uploads never run on the Media Engine. */
+static unsigned char* texman_me_staging(unsigned int size) { (void)size; assert(0); return NULL; }
+static void texman_me_publish(unsigned char* staging, unsigned int size, unsigned char* location) {
+    (void)staging; (void)size; (void)location; assert(0);
+}
+static void swizzle_scalar(unsigned char* out, const unsigned char* in, unsigned int width, unsigned int height) {
+    (void)out; (void)in; (void)width; (void)height; assert(0);
+}
 ''')
 
 preamble = r'''
@@ -44,6 +52,7 @@ preamble = r'''
 #include <stdbool.h>
 #include <stddef.h>
 #include "psp_texture_manager.h"
+static int OotPspMeRender_OnMe(void) { return 0; }
 /* No Media Engine transfer is queued in these uploads. */
 bool gfx_psp_me_tex_cpu_write_conflicts(const void* location, size_t size) { (void)location; (void)size; return false; }
 void gfx_scegu_sync_texture_cache(void) { assert(0); }

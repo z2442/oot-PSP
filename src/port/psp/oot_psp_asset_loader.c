@@ -122,9 +122,15 @@ static OotPspPackedAssetCacheBlock sOotPspPackedCacheBlocks[OOT_PSP_PACKED_CACHE
 static OotPspPackedAssetCacheBlock* sOotPspPackedCacheLookup[OOT_PSP_PACKED_CACHE_LOOKUP_COUNT];
 static OotPspLoadedAssetRange sOotPspLoadedAssetRanges[OOT_PSP_LOADED_ASSET_RANGE_COUNT];
 static OotPspLoadedAssetSerialRange sOotPspLoadedAssetSerialRanges[OOT_PSP_LOADED_ASSET_RANGE_COUNT];
+/* Only the renderer queries (and so writes) this cache, possibly on the Media
+ * Engine. Both arrays fill whole cache lines so neither processor's write-back
+ * can carry stale bytes of neighboring loader state (test_psp_me_cache_layout). */
 static OotPspAssetRangeSerialCacheEntry sOotPspAssetRangeSerialCache[OOT_PSP_ASSET_RANGE_SERIAL_CACHE_SET_COUNT]
-                                                                [OOT_PSP_ASSET_RANGE_SERIAL_CACHE_WAYS];
-static u8 sOotPspAssetRangeSerialCacheNext[OOT_PSP_ASSET_RANGE_SERIAL_CACHE_SET_COUNT];
+                                                                [OOT_PSP_ASSET_RANGE_SERIAL_CACHE_WAYS]
+    __attribute__((aligned(64)));
+static u8 sOotPspAssetRangeSerialCacheNext[OOT_PSP_ASSET_RANGE_SERIAL_CACHE_SET_COUNT] __attribute__((aligned(64)));
+_Static_assert((sizeof(sOotPspAssetRangeSerialCache) & 63) == 0 && (sizeof(sOotPspAssetRangeSerialCacheNext) & 63) == 0,
+               "renderer-written asset caches must fill whole cache lines");
 static u32 sOotPspAssetRangeSerialCacheGeneration = 1;
 static size_t sOotPspLoadedAssetSerialRangeCount;
 static s32 sOotPspLoadedAssetSerialRangeIndexComplete = true;

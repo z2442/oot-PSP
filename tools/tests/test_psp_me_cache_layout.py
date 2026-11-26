@@ -34,7 +34,11 @@ def main():
               'sOotPspAudioMeAssetInvalidations',
               # Media Engine texture jobs (gfx_psp_me_tex.c): uncached ring
               # and the ME-private conversion buffer.
-              'gGfxPspMeTexSharedStorage', 'gGfxPspMeTexScratch')
+              'gGfxPspMeTexSharedStorage', 'gGfxPspMeTexScratch',
+              # Media Engine rendering (oot_psp_me_render.c): mailbox, the
+              # ME-written frame state, and the renderer-only asset cache.
+              'gOotPspMeRenderMailbox', 'gOotPspMeRenderMeState',
+              'sOotPspAssetRangeSerialCache', 'sOotPspAssetRangeSerialCacheNext')
     errors = []
     for owner in owners:
         if owner not in by_name:
@@ -64,6 +68,70 @@ def main():
     if '4080e000' not in entry.lower() or '4080e800' not in entry.lower():
         raise SystemExit('ME entry must zero both cache tag registers before invalidation')
     print('ME entry: both tag ways invalidated; no dirty writeback, stack access or C calls')
+    check_render_regions(args.elf, objects)
+
+
+RENDERER_MEMBERS = ('gfx_fast3d.o', 'gfx_scegu.o', 'gfx_cc.o', 'gfx_psp_submit.o', 'gfx_psp_me_tex.o',
+                    'psp_texture_manager.o')
+
+
+def member_data_symbols(archive, members=None):
+    output = subprocess.check_output([os.environ.get('PSP_NM', 'psp-nm'), '-A', '-S', '--defined-only',
+                                      str(archive)], text=True)
+    names = {}
+    for line in output.splitlines():
+        match = re.match(r'^[^:]*:([^:]+):[0-9a-fA-F]+ ([0-9a-fA-F]+) ([bBdDsSgGcCvV]) (.+)$', line)
+        if match and int(match.group(2), 16) and (members is None or match.group(1) in members):
+            names[match.group(4)] = names.get(match.group(4), 0) + 1
+    return names
+
+
+def check_render_regions(elf, objects):
+    by_name = {name: address for name, address, _ in objects}
+    output = subprocess.check_output([os.environ.get('PSP_NM', 'psp-nm'), '-n', str(elf)], text=True)
+    symbols = dict(reversed(line.split()[::2]) for line in output.splitlines() if len(line.split()) == 3)
+    if '__oot_me_render_bss_start' not in symbols:
+        print('ME render regions: not an ME-render build')
+        return
+    regions = []
+    for kind in ('data', 'bss'):
+        begin = int(symbols[f'__oot_me_render_{kind}_start'], 16)
+        end = int(symbols[f'__oot_me_render_{kind}_end'], 16)
+        if begin % CACHE_LINE or end % CACHE_LINE:
+            raise SystemExit(f'ME render {kind} region is not cache-line aligned')
+        regions.append((begin, end))
+
+    def inside(address, size):
+        return any(begin <= address and address + size <= end for begin, end in regions)
+
+    library = Path(elf).parent / 'liboot_psp_platform.a'
+    sdk = subprocess.check_output([os.environ.get('PSP_CONFIG', 'psp-config'), '-p'], text=True).strip()
+    expected = member_data_symbols(library, RENDERER_MEMBERS)
+    for name, count in member_data_symbols(Path(sdk) / 'lib' / 'libpspgu.a').items():
+        expected[name] = expected.get(name, 0) + count
+    found = {}
+    errors = []
+    for name, address, size in objects:
+        overlaps = any(begin < address + size and address < end for begin, end in regions)
+        if not overlaps:
+            continue
+        if name not in expected:
+            errors.append(f'{name} is not renderer data but lies in an ME render region')
+        elif not inside(address, size):
+            errors.append(f'{name} straddles an ME render region boundary')
+        found[name] = found.get(name, 0) + 1
+    # Mailboxes in .uncached are only ever accessed uncached; they stay out.
+    uncached = {'gGfxPspMeTexSharedStorage', 'gOotPspMeRenderMailbox'}
+    for name in expected:
+        # Archive members dropped by --gc-sections never reach the image, and
+        # statics can share a name; require at least one linked copy inside.
+        if name in by_name and name not in uncached and found.get(name, 0) == 0:
+            errors.append(f'renderer data {name} lies outside the ME render regions')
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    total = sum(end - begin for begin, end in regions)
+    print(f'ME render regions: {sum(found.values())} renderer/libgu objects in {total // 1024} KiB of '
+          'cache-line-isolated memory')
 
 
 if __name__ == '__main__':

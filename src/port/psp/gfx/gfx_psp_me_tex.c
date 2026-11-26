@@ -18,6 +18,7 @@
 #include <me-core-mapper/me-lib.h>
 #include "gfx_psp_submit.h"
 #include "psp_texture_manager.h"
+#include "oot_psp_me_render_tu.h"
 #define GFX_PSP_ME_TEX_UNCACHED(addr) ((uintptr_t)(addr) | 0x40000000U)
 #define GFX_PSP_ME_TEX_SYNC() __asm__ volatile("sync" ::: "memory")
 #define GFX_PSP_ME_TEX_ME_WBINV(addr, size) meLibDcacheWritebackInvalidateRange((u32)(addr), (u32)(size))
@@ -506,8 +507,11 @@ bool gfx_psp_me_tex_upload(const GfxPspTexDecode* decode, const uint8_t* palette
     uint32_t seq;
     void* staging;
 
-    if (sMeDisabled || !sShared->control.meOnline || gu_curr_context != GU_DIRECT ||
-        gu_object_stack_depth != 0) {
+    if (sMeDisabled || gu_curr_context != GU_DIRECT || gu_object_stack_depth != 0) {
+        return false;
+    }
+    /* A Media Engine frame converts inline; otherwise the worker must be up. */
+    if (!OotPspMeRender_OnMe() && !sShared->control.meOnline) {
         return false;
     }
     /* Only the swizzled power-of-two path; padding, mirroring and resampling
@@ -537,6 +541,21 @@ bool gfx_psp_me_tex_upload(const GfxPspTexDecode* decode, const uint8_t* palette
     texture = texman_prepare_swizzled_copy(decode->width, height, psm, &textureId);
     if (texture == NULL) {
         return false;
+    }
+
+    if (OotPspMeRender_OnMe()) {
+        /* Already on the ME (rendering a frame): convert now. The source was
+         * published at the frame handoff; only staging must reach RAM. */
+        gfx_psp_tex_decode(decode, palette, gGfxPspMeTexScratch);
+        gfx_psp_tex_swizzle(staging, gGfxPspMeTexScratch, widthBytes, height);
+        GFX_PSP_ME_TEX_ME_WBINV((uintptr_t)staging, size);
+        sceGuTexSync();
+        gfx_psp_me_tex_emit_copy(staging, texture->location, size);
+        sceGuTexSync();
+        sceGuTexFlush();
+        texman_bind_tex(textureId);
+        sStagingUsed += (size + 63U) & ~(size_t)63U;
+        return true;
     }
 
     /* The ME reads the source from RAM; publish any game-side writes. Drop

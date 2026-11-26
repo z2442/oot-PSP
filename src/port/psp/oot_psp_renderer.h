@@ -7,6 +7,10 @@
 #include "sched.h"
 
 void OotPspRenderer_Init(void);
+/* Finish any in-flight frame (Media Engine renderer) and its presentation. */
+void OotPspRenderer_WaitIdle(void);
+/* Segment table captured when the graphics task was submitted. */
+void OotPspRenderer_SetTaskSegments(const uintptr_t* segments);
 bool OotPspRenderer_PrepareSuspend(void);
 bool OotPspRenderer_Resume(void);
 void OotPspRenderer_RenderSuspendMessage(const char* message, const char* hint);

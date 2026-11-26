@@ -6,6 +6,13 @@
 #define MATRIX_CAPACITY 2048
 #define HASH_SIZE 1024
 #define NO_INDEX (-1)
+/* A Media Engine frame renders sample N against N-1 while the game records
+ * N+1, so that build keeps a third history (oot_psp_me_render.h). */
+#if defined(OOT_PSP_ME_RENDER) && OOT_PSP_ME_RENDER
+#define HISTORY_COUNT 3
+#else
+#define HISTORY_COUNT 2
+#endif
 
 typedef struct MatrixRecord {
     const void* address;
@@ -40,8 +47,13 @@ typedef struct FrameHistory {
     int camera;
 } FrameHistory;
 
-static FrameHistory sHistory[2];
+static FrameHistory sHistory[HISTORY_COUNT];
 static unsigned int sCurrent;
+static unsigned int sPrevious = 1;
+/* The sample pair the renderer resolves against, bound per graphics task. */
+static unsigned int sRenderCurrent;
+static unsigned int sRenderPrevious = 1;
+static int sRenderValid;
 static int sRecording;
 static int sWorldScope;
 static const void* sIdentity;
@@ -61,7 +73,12 @@ static const void* MatrixAddress(const void* address) {
 }
 
 void OotPspFrameInterpolation_Reset(void) {
-    sHistory[0].valid = sHistory[1].valid = 0;
+    unsigned int i;
+
+    for (i = 0; i < HISTORY_COUNT; i++) {
+        sHistory[i].valid = 0;
+    }
+    sRenderValid = 0;
     sRecording = sWorldScope = 0;
     sIdentity = NULL;
     sFraction = 1.0f;
@@ -70,7 +87,8 @@ void OotPspFrameInterpolation_Reset(void) {
 void OotPspFrameInterpolation_Begin(const void* state, int scene, int room, int camera, int enabled) {
     FrameHistory* current;
 
-    sCurrent ^= 1;
+    sPrevious = sCurrent;
+    sCurrent = (sCurrent + 1) % HISTORY_COUNT;
     current = &sHistory[sCurrent];
     current->count = current->groupCount = current->valid = 0;
     current->state = state;
@@ -109,7 +127,7 @@ void OotPspFrameInterpolation_ForgetIdentity(const void* identity) {
     int i;
 
     /* An actor allocation can be reused for a different actor in the same tick. */
-    for (pool = 0; pool < 2; pool++) {
+    for (pool = 0; pool < HISTORY_COUNT; pool++) {
         for (i = 0; i < sHistory[pool].count; i++) {
             if (sHistory[pool].matrices[i].identity == identity) {
                 sHistory[pool].matrices[i].identity = NULL;
@@ -170,7 +188,7 @@ static int FindGroup(FrameHistory* history, const void* identity, const void* si
 
 void OotPspFrameInterpolation_End(void) {
     FrameHistory* current = &sHistory[sCurrent];
-    FrameHistory* previous = &sHistory[sCurrent ^ 1];
+    FrameHistory* previous = &sHistory[sPrevious];
     int i;
     int compatible = previous->valid && current->state == previous->state && current->scene == previous->scene &&
                      current->room == previous->room && current->camera == previous->camera;
@@ -259,13 +277,25 @@ static int CanBlend(const float a[4][4], const float b[4][4]) {
     return 1;
 }
 
+void OotPspFrameInterpolation_CaptureRender(unsigned int* current, unsigned int* previous, int* valid) {
+    *current = sCurrent;
+    *previous = sPrevious;
+    *valid = sHistory[sCurrent].valid;
+}
+
+void OotPspFrameInterpolation_BindRender(unsigned int current, unsigned int previous, int valid) {
+    sRenderCurrent = current < HISTORY_COUNT ? current : 0;
+    sRenderPrevious = previous < HISTORY_COUNT ? previous : 0;
+    sRenderValid = valid && sRenderCurrent != sRenderPrevious;
+}
+
 void OotPspFrameInterpolation_Resolve(const void* address, float value[4][4]) {
-    FrameHistory* current = &sHistory[sCurrent];
+    FrameHistory* current = &sHistory[sRenderCurrent];
     int index;
     int row, column;
     const float (*previous)[4];
 
-    if (sFraction >= 1.0f || !current->valid) {
+    if (sFraction >= 1.0f || !sRenderValid || !current->valid) {
         return;
     }
     address = MatrixAddress(address);
@@ -278,7 +308,7 @@ void OotPspFrameInterpolation_Resolve(const void* address, float value[4][4]) {
     if (index == NO_INDEX || current->matrices[index].previous == NO_INDEX) {
         return;
     }
-    previous = sHistory[sCurrent ^ 1].matrices[current->matrices[index].previous].value;
+    previous = sHistory[sRenderPrevious].matrices[current->matrices[index].previous].value;
     if (!CanBlend(previous, value)) {
         return;
     }

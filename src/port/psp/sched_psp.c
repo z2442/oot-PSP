@@ -6,6 +6,8 @@
 #include "oot_psp_renderer.h"
 #include "oot_psp_video.h"
 #include "oot_psp_frame_interpolation.h"
+#include "oot_psp_me_render.h"
+#include "segmented_address.h"
 
 #include <pspkernel.h>
 #include <string.h>
@@ -188,6 +190,75 @@ static void SchedPsp_PaceGfxTask(u32 updateRate) {
 }
 
 
+/* The renderer resolves segments and interpolation history exactly as they
+ * stood at submission, even while the next tick runs (ME rendering). */
+static void SchedPsp_CaptureTaskState(OotPspMeRenderTaskState* state) {
+    u32 i;
+
+    for (i = 0; i < ARRAY_COUNT(state->segments); i++) {
+        state->segments[i] = gSegments[i];
+    }
+    OotPspFrameInterpolation_CaptureRender(&state->interpolationCurrent, &state->interpolationPrevious,
+                                           &state->interpolationValid);
+}
+
+static void SchedPsp_ProcessGfxTask(OSScTask* task, const OotPspMeRenderTaskState* state) {
+    const int presents = (task->flags & OS_SC_SWAPBUFFER) && task->framebuffer != NULL;
+    const u32 updateRate = SchedPsp_GetUpdateRate(task);
+    /* Keep the original simulation interval. Only replay the immutable
+     * display list; game and draw callbacks must run once per tick. */
+    const u32 passes = presents && OotPspVideo_GetFrameRate() == 60 && state->interpolationValid ? updateRate : 1;
+    u32 pass;
+
+    OotPspRenderer_SetTaskSegments(state->segments);
+    OotPspFrameInterpolation_BindRender(state->interpolationCurrent, state->interpolationPrevious,
+                                        state->interpolationValid);
+    for (pass = 0; pass < passes; pass++) {
+        if (presents) {
+#if defined(OOTDEBUG)
+            const u64 paceStartUsec = OotPspPerformance_Now();
+#endif
+            /* Pace before rendering so each intermediate frame has its
+             * own deadline. Overruns rebase without running catch-up ticks. */
+            {
+                OOT_PSP_ZONE(OOT_PSP_ZONE_WAIT);
+                SchedPsp_PaceGfxTask(updateRate / passes);
+            }
+#if defined(OOTDEBUG)
+            OotPspPerformance_RecordPacing(OotPspPerformance_Now() - paceStartUsec);
+#endif
+        }
+        OotPspFrameInterpolation_SetFraction((float)(pass + 1) / (float)passes);
+        OotPspRenderer_RenderTask(&task->list);
+    }
+    OotPspFrameInterpolation_SetFraction(1.0f);
+    if (presents) {
+        osViSwapBuffer(task->framebuffer->swapBuffer);
+    }
+}
+
+static void SchedPsp_CompleteTask(OSScTask* task) {
+    /*
+     * Notify whoever submitted the task that it has completed.
+     */
+    if (task->msgQueue != NULL) {
+        osSendMesg(
+            task->msgQueue,
+            task->msg,
+            OS_MESG_NOBLOCK);
+    }
+}
+
+/* Render driver thread (oot_psp_me_render.c), in submission order. */
+void SchedPsp_ProcessQueuedTask(void* queued, const OotPspMeRenderTaskState* state) {
+    OSScTask* task = queued;
+
+    if (task->list.t.type == M_GFXTASK) {
+        SchedPsp_ProcessGfxTask(task, state);
+    }
+    SchedPsp_CompleteTask(task);
+}
+
 void Sched_Notify(Scheduler* sc) {
     OSScTask* task;
 
@@ -199,53 +270,31 @@ void Sched_Notify(Scheduler* sc) {
                &sc->cmdQueue,
                (OSMesg*)&task,
                OS_MESG_NOBLOCK) == 0) {
+        OotPspMeRenderTaskState state;
 
         if (task == NULL) {
             continue;
         }
 
+        /* Audio runs on its own path and must never wait behind a frame. */
+        if (task->list.t.type == M_AUDTASK) {
+            SchedPsp_CompleteTask(task);
+            continue;
+        }
+
+        SchedPsp_CaptureTaskState(&state);
+        /* With the Media Engine renderer the frame is drawn while the game
+         * builds the next one; completion arrives when it is done, as from
+         * the RCP. Null and JPEG tasks queue behind it to keep their order. */
+        if (OotPspMeRender_Enqueue(task, &state)) {
+            continue;
+        }
+        OotPspMeRender_WaitIdle();
+
         if (task->list.t.type == M_GFXTASK) {
-            const int presents = (task->flags & OS_SC_SWAPBUFFER) && task->framebuffer != NULL;
-            const u32 updateRate = SchedPsp_GetUpdateRate(task);
-            /* Keep the original simulation interval. Only replay the immutable
-             * display list; game and draw callbacks must run once per tick. */
-            const u32 passes = presents && OotPspVideo_GetFrameRate() == 60 &&
-                                       OotPspFrameInterpolation_HasSample() ? updateRate : 1;
-            u32 pass;
-
-            for (pass = 0; pass < passes; pass++) {
-                if (presents) {
-#if defined(OOTDEBUG)
-                    const u64 paceStartUsec = OotPspPerformance_Now();
-#endif
-                    /* Pace before rendering so each intermediate frame has its
-                     * own deadline. Overruns rebase without running catch-up ticks. */
-                    {
-                        OOT_PSP_ZONE(OOT_PSP_ZONE_WAIT);
-                        SchedPsp_PaceGfxTask(updateRate / passes);
-                    }
-#if defined(OOTDEBUG)
-                    OotPspPerformance_RecordPacing(OotPspPerformance_Now() - paceStartUsec);
-#endif
-                }
-                OotPspFrameInterpolation_SetFraction((float)(pass + 1) / (float)passes);
-                OotPspRenderer_RenderTask(&task->list);
-            }
-            OotPspFrameInterpolation_SetFraction(1.0f);
-            if (presents) {
-                osViSwapBuffer(task->framebuffer->swapBuffer);
-            }
+            SchedPsp_ProcessGfxTask(task, &state);
         }
-
-        /*
-         * Notify whoever submitted the task that it has completed.
-         */
-        if (task->msgQueue != NULL) {
-            osSendMesg(
-                task->msgQueue,
-                task->msg,
-                OS_MESG_NOBLOCK);
-        }
+        SchedPsp_CompleteTask(task);
     }
 }
 

@@ -34,6 +34,7 @@
 #include "oot_psp_frame_interpolation.h"
 #include "oot_psp_video.h"
 #include "oot_psp_video_thread.h"
+#include "oot_psp_renderer.h"
 #include "oot_psp_performance.h"
 #include "oot_psp_zone_profile.h"
 #endif
@@ -617,7 +618,8 @@ void Graph_ThreadEntry(void* arg0) {
 
         nextOvl = Graph_GetNextGameState(gameState);
 #if defined(TARGET_PSP)
-        OotPspVideoThread_Wait();
+        /* A Media Engine frame may still read this game state's memory. */
+        OotPspRenderer_WaitIdle();
 #endif
         GameState_Destroy(gameState);
         SYSTEM_ARENA_FREE(gameState, "../graph.c", 1227);

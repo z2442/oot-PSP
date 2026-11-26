@@ -44,6 +44,28 @@ enum OotPspZone {
 
 extern volatile unsigned char gOotPspZone;
 
+#if defined(OOT_PSP_ME_RENDER) && OOT_PSP_ME_RENDER
+#include "oot_psp_me_context.h"
+/* Renderer zones also run on the Media Engine, which must never store into
+ * this Allegrex-owned byte; the sampler only sees Allegrex anyway. */
+#define OOT_PSP_ZONE_NONE 0xFFU
+static inline __attribute__((always_inline)) unsigned char OotPspZone_Swap(unsigned char zone) {
+    unsigned char previous;
+
+    if (OotPspMe_IsWorker()) {
+        return OOT_PSP_ZONE_NONE;
+    }
+    previous = gOotPspZone;
+    gOotPspZone = zone;
+    return previous;
+}
+
+static inline __attribute__((always_inline)) void OotPspZone_Restore(unsigned char* previous) {
+    if (*previous != OOT_PSP_ZONE_NONE) {
+        gOotPspZone = *previous;
+    }
+}
+#else
 static inline __attribute__((always_inline)) unsigned char OotPspZone_Swap(unsigned char zone) {
     unsigned char previous = gOotPspZone;
 
@@ -54,6 +76,7 @@ static inline __attribute__((always_inline)) unsigned char OotPspZone_Swap(unsig
 static inline __attribute__((always_inline)) void OotPspZone_Restore(unsigned char* previous) {
     gOotPspZone = *previous;
 }
+#endif
 
 #define OOT_PSP_ZONE_CONCAT2(a, b) a##b
 #define OOT_PSP_ZONE_CONCAT(a, b) OOT_PSP_ZONE_CONCAT2(a, b)

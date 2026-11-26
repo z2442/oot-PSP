@@ -15,6 +15,7 @@
 #include <setjmp.h>
 #include <pspkernel.h>
 #include <string.h>
+#include "oot_psp_renderer.h"
 #endif
 
 #define MARKER_ESCAPE 0x00
@@ -476,6 +477,8 @@ s32 Jpeg_Decode(void* data, void* zbuffer, void* work, u32 workSize) {
     (void)work;
     (void)workSize;
 
+    /* The decoder overwrites a background an in-flight frame may draw. */
+    OotPspRenderer_WaitIdle();
     return JpegPsp_Decode(data, zbuffer);
 #else
     s32 y;

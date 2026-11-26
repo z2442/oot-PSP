@@ -13,6 +13,10 @@ void OotPspFrameInterpolation_ForgetIdentity(const void* identity);
 void OotPspFrameInterpolation_Record(const void* address, const float value[4][4], const void* site);
 void OotPspFrameInterpolation_End(void);
 void OotPspFrameInterpolation_SetFraction(float fraction);
+/* Graphics tasks resolve against the sample pair recorded when they were
+ * submitted, not whatever the game is recording now. */
+void OotPspFrameInterpolation_CaptureRender(unsigned int* current, unsigned int* previous, int* valid);
+void OotPspFrameInterpolation_BindRender(unsigned int current, unsigned int previous, int valid);
 void OotPspFrameInterpolation_Resolve(const void* address, float value[4][4]);
 
 #endif

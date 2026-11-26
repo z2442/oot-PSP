@@ -266,5 +266,138 @@ for trial in range(100):
         assert abs(m.load(out+45, "B")[0] - int(left[3]+(right[3]-left[3])*factor)) <= 1
         assert m.load(out+60, "I")[0] == 17
 
+# The Media Engine has no VFPU: gfx_fast3d.c carries scalar transcriptions of
+# both routines. Run them on the same inputs as the interpreted assembly.
+import ctypes
+import os
+import subprocess
+import tempfile
+
+fast3d = (ROOT / "gfx_fast3d.c").read_text()
+
+
+def c_function(name):
+    match = re.search(r"^static (?:inline )?[^\n]*\b" + name + r"\(", fast3d, re.M)
+    start = match.start()
+    return fast3d[start:fast3d.index("\n}", fast3d.index("{", start)) + 2] + "\n"
+
+
+scalar_source = r"""
+#include <stdint.h>
+#include <string.h>
+struct RGBA { uint8_t r, g, b, a; };
+struct LoadedVertex {
+    float x, y, z, w; float _x, _y, _z, _w; float u, v; struct RGBA color;
+    uint8_t clip_rej; uint8_t fog_alpha; uint16_t decal_lifted; float normal[3]; uint32_t lighting;
+} __attribute__((packed, aligned(16)));
+typedef char size_check[sizeof(struct LoadedVertex) == 64 ? 1 : -1];
+typedef struct { int16_t ob[3]; uint16_t flag; int16_t tc[2]; uint8_t cn[4]; } Vtx;
+struct GfxVfpuTransformState {
+    const float (*model)[4]; const float (*projection)[4]; float fog_mul; float fog_offset;
+    uint32_t fog_enabled; uint32_t lighting_enabled;
+};
+""" + "".join(c_function(name) for name in ("gfx_transform_vertices_scalar", "gfx_clip_lerp_byte",
+                                            "gfx_clip_intersect_scalar", "gfx_clip_to_hyperplane_scalar")) + r"""
+void transform(void* dest, const void* source, uint32_t count, const float* model, const float* projection,
+               float fogMul, float fogOffset, uint32_t fog, uint32_t lighting) {
+    struct GfxVfpuTransformState state = { (const float (*)[4])model, (const float (*)[4])projection,
+                                            fogMul, fogOffset, fog, lighting };
+    gfx_transform_vertices_scalar(dest, source, count, &state);
+}
+uint32_t clip(void* dest, const void* source, const float* plane, uint32_t count) {
+    return gfx_clip_to_hyperplane_scalar(dest, source, plane, count);
+}
+"""
+
+
+def close(a, b):
+    return abs(a - b) <= 1e-4 * max(1.0, abs(a), abs(b)) or (math.isnan(a) and math.isnan(b))
+
+
+with tempfile.TemporaryDirectory(prefix="oot-me-scalar-") as directory:
+    source_path = Path(directory) / "scalar.c"
+    library_path = Path(directory) / "scalar.so"
+    source_path.write_text(scalar_source)
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-function", "-shared", "-fPIC", str(source_path), "-o", str(library_path)],
+                   check=True)
+    scalar = ctypes.CDLL(str(library_path))
+    scalar.transform.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p,
+                                 ctypes.c_void_p, ctypes.c_float, ctypes.c_float, ctypes.c_uint32,
+                                 ctypes.c_uint32]
+    scalar.clip.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    scalar.clip.restype = ctypes.c_uint32
+
+    def buffer(data):
+        raw = (ctypes.c_uint8 * len(data)).from_buffer_copy(bytes(data))
+        return raw, ctypes.addressof(raw)
+
+    def compare_vertices(expected, actual, count, byte_slack, label):
+        for i in range(count):
+            e = expected[i*64:(i+1)*64]
+            a = actual[i*64:(i+1)*64]
+            for offset in (0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 48, 52, 56):
+                fe, fa = struct.unpack_from("<f", e, offset)[0], struct.unpack_from("<f", a, offset)[0]
+                assert close(fe, fa), (label, i, offset, fe, fa)
+            for offset in (40, 41, 42, 43, 45):
+                assert abs(e[offset] - a[offset]) <= byte_slack, (label, i, offset, e[offset], a[offset])
+            for offset in (44, 46, 47, 60, 61, 62, 63):
+                assert e[offset] == a[offset], (label, i, offset, e[offset], a[offset])
+
+    scalar_transforms = 0
+    for fog in (0, 1):
+        for lighting in (0, 1):
+            for count in (0, 1, 5, 64):
+                m = Machine()
+                model = [rng.uniform(-2, 2) for _ in range(16)]
+                projection = [rng.uniform(-2, 2) for _ in range(16)]
+                fog_mul, fog_offset = rng.uniform(-300, 300), rng.uniform(-300, 300)
+                m.store(0x4000, "16f", *model)
+                m.store(0x4100, "16f", *projection)
+                m.store(0x3000, "IIffII", 0x4000, 0x4100, fog_mul, fog_offset, fog, lighting)
+                m.memory[0x1000:0x2000] = bytes(rng.randrange(256) for _ in range(0x1000))
+                for i in range(count):
+                    m.store(0x2000+i*16, "hhhHhhbbbB", *(rng.randrange(-32768, 32768) for _ in range(3)),
+                            0, 0, 0, *(rng.randrange(-128, 128) for _ in range(3)), rng.randrange(256))
+                before = bytes(m.memory[0x1000:0x2000])
+                source = bytes(m.memory[0x2000:0x3000])
+                m.execute("gfx_transform_vfpu.s", (0x1000, 0x2000, count, 0x3000))
+                dest, dest_address = buffer(before)
+                src, src_address = buffer(source)
+                mat, mat_address = buffer(struct.pack("<16f", *model))
+                proj, proj_address = buffer(struct.pack("<16f", *projection))
+                fog_mul32, fog_offset32 = struct.unpack("<2f", struct.pack("<2f", fog_mul, fog_offset))
+                scalar.transform(dest_address, src_address, count, mat_address, proj_address,
+                                 fog_mul32, fog_offset32, fog, lighting)
+                compare_vertices(bytes(m.memory[0x1000:0x2000]), bytes(dest), count, 1, "transform")
+                assert bytes(dest)[count*64:] == before[count*64:]
+                scalar_transforms += count
+
+    scalar_clips = 0
+    for trial in range(400):
+        m = Machine()
+        count = rng.choice((3, 4, 5, 6))
+        for i in range(count):
+            position = [rng.uniform(-3, 3) for _ in range(3)] + [rng.uniform(0.1, 3)]
+            clip_position = [rng.uniform(-3, 3) for _ in range(3)] + [rng.uniform(0.1, 3)]
+            m.store(0x7000 + 64*i, "10f4BBBH3fI", *position, *clip_position,
+                    *(rng.uniform(-10, 10) for _ in range(2)), *(rng.randrange(256) for _ in range(4)),
+                    rng.randrange(256), rng.randrange(256), rng.randrange(65536),
+                    *(rng.uniform(-2, 2) for _ in range(3)), rng.randrange(1 << 32))
+        plane = [rng.uniform(-1, 1) for _ in range(3)] + [rng.uniform(-2, 0.5)]
+        m.store(0x9000, "4f", *plane)
+        m.memory[0x8000:0x8000+64*12] = bytes(rng.randrange(256) for _ in range(64*12))
+        before = bytes(m.memory[0x8000:0x8000+64*12])
+        source = bytes(m.memory[0x7000:0x7000+64*count])
+        m.execute("gfx_clip_vfpu.s", (0x8000, 0x7000, 0x9000, count))
+        expected_count = m.reg["$v0"]
+        dest, dest_address = buffer(before)
+        src, src_address = buffer(source)
+        plane_buffer, plane_address = buffer(struct.pack("<4f", *plane))
+        assert scalar.clip(dest_address, src_address, plane_address, count) == expected_count
+        compare_vertices(bytes(m.memory[0x8000:0x8000+64*12]), bytes(dest), expected_count, 1, "clip")
+        scalar_clips += 1
+
+print(f"ME scalar paths: {scalar_transforms} transformed vertices and {scalar_clips} clipped polygons match the VFPU assembly")
 print("PSP vertex assembly: limb normals, 64-byte stride, alpha/fog and 100 clipped triangles passed")
 print(f"Vertex transform: {transform_cases} exact scalar-reference comparisons passed; aligned matrix load instructions 32 -> 8")

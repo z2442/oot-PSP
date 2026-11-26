@@ -17,6 +17,7 @@
 #include "assets/scenes/overworld/spot00/spot00_room_0.h"
 #include "array_count.h"
 #include "bgcheck.h"
+#include "oot_psp_me_render.h"
 #include "camera.h"
 #include "controller.h"
 #include "debug.h"
@@ -289,6 +290,11 @@ static void OotPsp_UpdateCurrentThreadStackRange(void) {
 }
 
 int OotPsp_IsRuntimeByteRangeSlow(uintptr_t start, uintptr_t end) {
+    if (OotPspMeRender_OnMe()) {
+        /* No thread stack is meaningful to a frame rendered after its
+         * submitter moved on; display-list data never lives there. */
+        return 0;
+    }
     OotPsp_UpdateCurrentThreadStackRange();
 
     return ((start >= sPspStackStart) && (end <= sPspStackEnd)) ||
@@ -582,7 +588,15 @@ static s32 OotPsp_DmaReadInternal(void* ram, uintptr_t vrom, size_t size, s32 is
     return 0;
 }
 
+/* Object, room and skybox loads replace data an in-flight Media Engine frame
+ * may still read. Small per-tick transfers (Link's animation frames, ~100
+ * bytes) go to buffers display lists never reference; never stall on them. */
+#define OOT_PSP_DMA_RENDER_FENCE_BYTES 4096
+
 static s32 OotPsp_DmaRead(void* ram, uintptr_t vrom, size_t size) {
+    if (size >= OOT_PSP_DMA_RENDER_FENCE_BYTES) {
+        OotPspMeRender_WaitIdle();
+    }
     return OotPsp_DmaReadInternal(ram, vrom, size, false);
 }
 
@@ -757,6 +771,9 @@ static void OotPsp_FaultWrite(const char* msg) {
 }
 
 NORETURN void oot_psp_assert(const char* assertion, const char* file, int line) {
+    if (OotPspMeRender_OnMe()) {
+        OotPspMeRender_AssertFail(assertion, file, line);
+    }
     char msg[256];
 
     snprintf(msg, sizeof(msg), "oot-psp assert failed: %s (%s:%d)\n", assertion != NULL ? assertion : "(null)",

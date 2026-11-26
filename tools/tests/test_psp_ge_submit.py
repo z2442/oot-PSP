@@ -93,9 +93,22 @@ static void sceGuDrawBufferList(int format,void* target,int width) {
 }
 static void OotPsp_MemcpyVfpu(void* dst,const void* src,size_t bytes) { memcpy(dst,src,bytes); }
 static void gfx_scegu_start_list(void);
+void gfx_scegu_sync_texture_cache(void);
+// Host builds are never the Media Engine: service calls run in place.
+void OotPspMeRender_CallMain(void (*fn)(void*),void* data,size_t size) { (void)size;fn(data); }
+// GE transfers queued by gfx_psp_submit_emit_copy.
+static unsigned copyRows,copyBytes,texSyncs,texFlushes;
+void sceGuTexSync(void) { texSyncs++; }
+void sceGuTexFlush(void) { texFlushes++; }
+void sceGuCopyImage(int psm,int sx,int sy,int w,int h,int srcw,void* src,int dx,int dy,int dstw,void* dst) {
+    assert(psm==GU_PSM_4444 && !sx && !sy && !dx && !dy && w==srcw && w==dstw && w>=8 && w<=512 && (w&7)==0);
+    assert(h>=1 && h<=512);
+    memcpy(dst,src,(size_t)w*h*2); copyRows+=h; copyBytes+=(unsigned)w*h*2;
+}
 '''
 helpers = ''.join(function(name) for name in ('gfx_scegu_reserve_list_memory',
-    'gfx_scegu_sync_texture_cache', 'gfx_scegu_start_list', 'gfx_scegu_upload_vertices'))
+    'gfx_scegu_sync_texture_cache_service', 'gfx_scegu_sync_texture_cache', 'gfx_scegu_start_list',
+    'gfx_scegu_upload_vertices'))
 tests = r'''
 static void reset(void) {
     sceGuSync(0,0);gfx_scegu_start_list();updates=0;published=NULL;publishedWords=0;
@@ -253,7 +266,18 @@ int main(void) {
     assert(texDrains==drains+1 && !texGate && published==gu_list->current);
     sceGuSync(0,0);
     unsigned resets=texResets;reset();assert(texResets==resets+1);
-    printf("GE submit: ME texture gating, command parity, 12 draws/220 triangles, batched writeback, in-place batches, arena lifetime, multipass uploads and rollover passed\n");
+    // GE copies into texture storage: 16-bit rows of up to 1024 bytes, then a
+    // texture sync and flush, for every storage size the texture manager uses.
+    static unsigned char from[262144],to[262144+64];
+    for (size_t size=16;size<=sizeof(from);size*=2) {
+        for (size_t i=0;i<size;i++) from[i]=(unsigned char)(i*7+size);
+        memset(to,0,size+16);copyBytes=0;texSyncs=texFlushes=0;
+        gfx_psp_submit_emit_copy(from,to,size);
+        assert(copyBytes==size && memcmp(from,to,size)==0 && to[size]==0 && texSyncs==2 && texFlushes==1);
+    }
+    copyBytes=copyRows=0;gfx_psp_submit_emit_copy(from,to,16*3);
+    assert(copyBytes==16*3 && copyRows==3); // not a power of two: 8-pixel rows
+    printf("GE submit: GE texture copies, ME texture gating, command parity, 12 draws/220 triangles, batched writeback, in-place batches, arena lifetime, multipass uploads and rollover passed\n");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='oot-ge-submit-') as directory:
@@ -269,12 +293,17 @@ int sceGuFinish(void);
 #define GU_SPRITES 6
 #define GU_SYNC_FINISH 0
 #define GU_SYNC_WHAT_DONE 0
+#define GU_PSM_4444 2
 void sceGuDrawArray(int,int,int,const void*,const void*);
+void sceGuTexSync(void);
+void sceGuTexFlush(void);
+void sceGuCopyImage(int,int,int,int,int,int,void*,int,int,int,void*);
 void* sceGuGetMemory(int);
 ''')
     (path/'pspge.h').write_text('int sceGeListUpdateStallAddr(int,void*);\n')
     (path/'pspkernel.h').write_text('void sceKernelDcacheWritebackRange(const void*,unsigned int);\n')
     (path/'test.c').write_text(stubs+helpers+tests)
     subprocess.run([os.environ.get('CC','cc'),'-std=c11','-O2','-Wall','-Wextra','-Werror',
-                    '-I'+str(path),'-I'+str(GFX),str(path/'test.c'),'-o',str(path/'test')],check=True)
+                    '-I'+str(path),'-I'+str(GFX),'-I'+str(ROOT/'src/port/psp'),str(path/'test.c'),
+                    '-o',str(path/'test')],check=True)
     subprocess.run([str(path/'test')],check=True)

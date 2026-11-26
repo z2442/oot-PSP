@@ -53,6 +53,7 @@
 #include "oot_psp_shadow.h"
 
 #include "oot_port_macros.h"
+#include "oot_psp_me_render_tu.h"
 
 #define LCD_BUFFER_WIDTH 512
 #define LCD_SCREEN_WIDTH 480
@@ -157,6 +158,8 @@ static void gfx_scegu_start_list(void);
  * GE state and the frame/depth buffers persist across direct lists. */
 #define GU_LIST_COMMAND_RESERVE 4096
 
+void gfx_scegu_sync_texture_cache(void);
+
 static void gfx_scegu_reserve_list_memory(size_t dataSize) {
     const size_t allocationSize = (dataSize + 3) & ~(size_t)3;
     const size_t requiredSize = allocationSize + 8 + GU_LIST_COMMAND_RESERVE;
@@ -165,15 +168,20 @@ static void gfx_scegu_reserve_list_memory(size_t dataSize) {
         return;
     }
 
-    sceGuFinish();
-    {
-        OOT_PSP_ZONE(OOT_PSP_ZONE_WAIT);
-        sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
-    }
-    gfx_scegu_start_list();
+    gfx_scegu_sync_texture_cache();
+}
+
+static void gfx_scegu_sync_texture_cache_service(void* unused) {
+    (void)unused;
+    gfx_scegu_sync_texture_cache();
 }
 
 void gfx_scegu_sync_texture_cache(void) {
+    if (OotPspMeRender_OnMe()) {
+        /* GE list finish/sync/start need the kernel. */
+        OotPspMeRender_CallMain(gfx_scegu_sync_texture_cache_service, NULL, 0);
+        return;
+    }
     /* Texture-cache eviction reuses the same VRAM addresses immediately. Make
      * sure every draw that references the old contents has completed before
      * the allocator overwrites them, then continue the frame in a fresh list. */
@@ -399,8 +407,14 @@ static void* gfx_scegu_upload_vertices(const void* source, size_t bytes) {
     return vertices;
 }
 
+static uintptr_t sGeEdramCpuBase;
+
 static void *gfx_scegu_vram_cpu_addr(const void *vramBuffer) {
-    return (void *)(((uintptr_t)sceGeEdramGetAddr() | 0x40000000U) + ((uintptr_t)vramBuffer & 0x00FFFFFFU));
+    if (sGeEdramCpuBase == 0) {
+        /* First use is Allegrex initialization; the address never changes. */
+        sGeEdramCpuBase = (uintptr_t)sceGeEdramGetAddr() | 0x40000000U;
+    }
+    return (void *)(sGeEdramCpuBase + ((uintptr_t)vramBuffer & 0x00FFFFFFU));
 }
 
 static bool gfx_scegu_read_depth(int32_t x, int32_t y, uint16_t *depth) {
@@ -416,7 +430,11 @@ static bool gfx_scegu_read_depth(int32_t x, int32_t y, uint16_t *depth) {
 
     /* Logic may already be building the next tick while GE writes this depth
      * buffer. Only consumers of that result need to join the video worker. */
-    OotPspVideoThread_Wait();
+    if (!OotPspMeRender_IsActive()) {
+        OotPspVideoThread_Wait();
+    }
+    /* With the Media Engine renderer the render driver owns the video worker;
+     * read the latest depth as N64 code reads the Z-buffer, without a fence. */
     depthBuffer = (const volatile uint16_t *)gfx_scegu_vram_cpu_addr(sDepthBuffer);
     *depth = depthBuffer[(screenY * BUF_WIDTH) + screenX];
     return true;
@@ -474,10 +492,30 @@ static uint16_t gfx_scegu_make_rgb565(unsigned int r, unsigned int g, unsigned i
 }
 
 void gfx_scegu_apply_vismono(uint8_t primR, uint8_t primG, uint8_t primB, uint8_t alpha,
+                             uint8_t envR, uint8_t envG, uint8_t envB);
+
+typedef struct GfxSceguVisMonoArgs {
+    uint8_t primR, primG, primB, alpha, envR, envG, envB;
+} GfxSceguVisMonoArgs;
+
+static void gfx_scegu_apply_vismono_service(void* data) {
+    const GfxSceguVisMonoArgs* args = data;
+
+    gfx_scegu_apply_vismono(args->primR, args->primG, args->primB, args->alpha, args->envR, args->envG,
+                            args->envB);
+}
+
+void gfx_scegu_apply_vismono(uint8_t primR, uint8_t primG, uint8_t primB, uint8_t alpha,
                              uint8_t envR, uint8_t envG, uint8_t envB) {
     void *framebuffer;
 
     if (alpha == 0) {
+        return;
+    }
+    if (OotPspMeRender_OnMe()) {
+        GfxSceguVisMonoArgs args = { primR, primG, primB, alpha, envR, envG, envB };
+
+        OotPspMeRender_CallMain(gfx_scegu_apply_vismono_service, &args, sizeof(args));
         return;
     }
 
@@ -1505,7 +1543,9 @@ static struct ShaderProgram *gfx_scegu_create_and_load_new_shader(uint32_t shade
     if ((prg == NULL) || (shader_program_cache_count >= SHADER_PROGRAM_CACHE_CAPACITY)) {
         static const char message[] = "Shader program cache exhausted!\n";
 
-        sceIoWrite(1, message, sizeof(message) - 1);
+        if (!OotPspMeRender_OnMe()) {
+            sceIoWrite(1, message, sizeof(message) - 1);
+        }
         abort();
     }
 
@@ -2227,6 +2267,9 @@ static void gfx_scegu_init(void) {
     OotPspVideoMode initialMode;
     void *backgroundStorage;
     size_t texmanSize;
+
+    /* Resolve the constant VRAM CPU base on Allegrex before any ME frame. */
+    (void)gfx_scegu_vram_cpu_addr(NULL);
 
     sVramSize = OotPspDve_GetEdramSize();
     if (sVramSize < sceGeEdramGetSize()) {

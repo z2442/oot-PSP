@@ -22,6 +22,9 @@ void gfx_psp_submit_publish_vertices(void);
 void* gfx_psp_submit_reserve_vertices(size_t maxBytes);
 void gfx_psp_submit_commit_vertices(size_t bytes);
 int gfx_psp_submit_finish(void);
+/* Queue a GE transfer of `size` bytes (a multiple of 16) from RAM into
+ * texture storage, then flush the texture cache. Later draws see the copy. */
+void gfx_psp_submit_emit_copy(const void* src, void* dst, size_t size);
 void* gfx_psp_submit_get_memory(int bytes);
 void gfx_psp_submit_draw_array(int primitive, int format, int count, const void* indices, const void* vertices);
 

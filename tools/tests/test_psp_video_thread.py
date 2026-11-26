@@ -115,6 +115,8 @@ static void* sDisplayBuffer = (void*)2;
 static int sColorBufferCount = 2, sFrameVSync, vsync = 1;
 static bool sInterlacedOutput;
 static void sceGuFinish(void) { ++finishes; }
+/* No Media Engine renderer: depth reads join the video worker as before. */
+static bool OotPspMeRender_IsActive(void) { return false; }
 static void sceGuSync(int mode, int what) {
     (void)mode; (void)what;
     pthread_mutex_lock(&mutex);

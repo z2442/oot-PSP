@@ -636,6 +636,12 @@ static int meTexOnline;
 static void gfx_psp_me_tex_me_online(void) {meTexOnline=1;}
 static void gfx_psp_me_tex_me_offline(void) {assert(meTexOnline);meTexOnline=0;}
 static int gfx_psp_me_tex_me_poll(void) {assert(meTexOnline);return 0;}
+// ME frames share the worker loop too; none are queued here.
+static int meRenderOnline;
+static void OotPspMeRender_MeOnline(void) {meRenderOnline=1;}
+static void OotPspMeRender_MeOffline(void) {assert(meRenderOnline);meRenderOnline=0;}
+static int OotPspMeRender_MePoll(void) {assert(meRenderOnline);return 0;}
+int OotPspAudioBackend_MeServiceAudio(void);
 // Model the leaf assembly cache reset; the linked-code test verifies its
 // opcodes and that it cannot touch a live C stack or call a writeback helper.
 static void meLibOnProcess(void) {
@@ -1073,7 +1079,8 @@ with tempfile.TemporaryDirectory(prefix='oot-suspend-') as temp:
     directory = Path(temp)
     run(directory, 'assets', asset_stubs + asset_functions + asset_tests)
     run(directory, 'coordinator', coordinator_stubs + coordinator + coordinator_tests)
-    run(directory, 'audio', audio_stubs + function(audio_source, 'OotPspAudioBackend_RunMe') +
+    run(directory, 'audio', audio_stubs + function(audio_source, 'OotPspAudioBackend_MeServiceAudio') +
+        function(audio_source, 'OotPspAudioBackend_RunMe') +
         function(audio_source, 'OotPspAudioBackend_EnsureMeLockSema') +
         function(audio_source, 'OotPspAudioBackend_MeCompletionInterrupt') +
         function(audio_source, 'OotPspAudioBackend_EnsureMeCompletionInterrupt') +

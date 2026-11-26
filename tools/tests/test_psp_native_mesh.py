@@ -100,6 +100,11 @@ void gfx_transform_vertices_vfpu(struct LoadedVertex* d, const Vtx* v, uint32_t 
     gfx_transform_vec4(m,s->model,input); gfx_transform_vec4(p,s->projection,m);
     d->x=m[0]; d->y=m[1]; d->z=m[2]; d->_x=p[0]; d->_y=p[1]; d->_z=p[2]; d->_w=p[3];
 }
+/* Production dispatches between the VFPU and Media Engine scalar paths. */
+static void gfx_transform_vertices(struct LoadedVertex* d, const Vtx* v, uint32_t n,
+                                   const struct GfxVfpuTransformState* s) {
+    gfx_transform_vertices_vfpu(d, v, n, s);
+}
 '''
 tests = r'''
 int main(void) {
