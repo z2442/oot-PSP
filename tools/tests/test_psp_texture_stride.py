@@ -41,7 +41,12 @@ preamble = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
+#include <stddef.h>
 #include "psp_texture_manager.h"
+/* No Media Engine transfer is queued in these uploads. */
+bool gfx_psp_me_tex_cpu_write_conflicts(const void* location, size_t size) { (void)location; (void)size; return false; }
+void gfx_scegu_sync_texture_cache(void) { assert(0); }
 enum { GU_PSM_5650, GU_PSM_5551, GU_PSM_4444, GU_PSM_8888,
        GU_PSM_T4, GU_PSM_T8, GU_PSM_T16, GU_PSM_T32 };
 #define GU_FALSE 0

@@ -2,6 +2,7 @@
  * Copyright (c) 2005 Jesper Svennevid. BSD license: docs/PSPSDK-LICENSE.txt.
  */
 #include "gfx_psp_submit.h"
+#include "gfx_psp_me_tex.h"
 
 #include <stdint.h>
 #include <pspge.h>
@@ -40,6 +41,8 @@ static size_t sReserveStart;
 static size_t sReserveEnd;
 static unsigned int sPendingDraws;
 static unsigned int sPendingTriangles;
+/* Highest address handed to sceGeListUpdateStallAddr by the batch path. */
+static unsigned int* sPublishedStall;
 
 void gfx_psp_submit_reset(void) {
     if (sReserveOpen) {
@@ -52,6 +55,8 @@ void gfx_psp_submit_reset(void) {
         sVertexArenaPublished = 0;
     }
     sPendingDraws = sPendingTriangles = 0;
+    sPublishedStall = NULL;
+    gfx_psp_me_tex_list_reset();
 }
 
 void* gfx_psp_submit_alloc_vertices(size_t bytes) {
@@ -70,7 +75,16 @@ void* gfx_psp_submit_alloc_vertices(size_t bytes) {
     return result;
 }
 
+static void gfx_psp_submit_writeback_vertices(void);
+
 void gfx_psp_submit_publish_vertices(void) {
+    /* Every caller is about to let the GE run to the end of the list, past
+     * any queued Media Engine texture transfer. */
+    gfx_psp_me_tex_drain();
+    gfx_psp_submit_writeback_vertices();
+}
+
+static void gfx_psp_submit_writeback_vertices(void) {
     /* The GE executes only up to the stall address, so uploads need to reach
      * RAM just before a stall update, not when each one is written. One
      * writeback per publication replaces a kernel call per draw. Allocations
@@ -195,9 +209,18 @@ void gfx_psp_submit_draw_array(int primitive, int format, int count, const void*
     sPendingTriangles += TriangleCount(primitive, count);
     if (gu_object_stack_depth == 0 &&
         (sPendingDraws >= GFX_PSP_GE_BATCH_DRAWS || sPendingTriangles >= GFX_PSP_GE_BATCH_TRIANGLES)) {
-        gfx_psp_submit_publish_vertices();
-        sceGeListUpdateStallAddr(ge_list_executed[0], cursor);
-        sPendingDraws = sPendingTriangles = 0;
+        /* Stop short of a texture transfer whose ME job is still running; the
+         * counters stay above threshold, so the next draw retries. */
+        unsigned int* limit = gfx_psp_me_tex_stall_limit(cursor);
+
+        gfx_psp_submit_writeback_vertices();
+        if (limit > sPublishedStall) {
+            sceGeListUpdateStallAddr(ge_list_executed[0], limit);
+            sPublishedStall = limit;
+        }
+        if (limit == cursor) {
+            sPendingDraws = sPendingTriangles = 0;
+        }
     }
     /* SDK sceGuFinish publishes any tail below the thresholds before sync.
      * Object scopes retain the SDK's own publication on sceGuEndObject. */

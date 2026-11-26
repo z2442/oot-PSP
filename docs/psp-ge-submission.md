@@ -35,6 +35,10 @@ Anything new that can advance the GE stall address outside
 `gfx_psp_submit.c` (another SDK draw/list call, a font library, a call list)
 must call `gfx_psp_submit_publish_vertices` first.
 
+`gfx_psp_submit_publish_vertices` also drains queued Media Engine texture
+jobs. Batch publication stops short of any GE texture transfer whose job is
+still running ([psp-me-textures.md](psp-me-textures.md)).
+
 Arena exhaustion, texture-cache eviction and command-list rollover finish and
 synchronize the previous list before recycling storage. Every list restart
 restores the current draw buffer, including the spare used by triple buffering.

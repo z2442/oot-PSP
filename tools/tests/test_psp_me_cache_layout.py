@@ -25,12 +25,16 @@ def main():
             if size:
                 objects.append((match.group(3), address, size))
     by_name = {name: (address, size) for name, address, size in objects}
-    # The first two objects are accessed through uncached aliases. The others
+    # The first two objects (and the texture job ring) are accessed through
+    # uncached aliases. The others
     # can publish entire dirty ME cache lines, including their trailing bytes.
     owners = ('gOotPspAudioMeSharedStorage', 'sWakeGeneration', 'sMeScalarStorage',
               'sMixerExecutionState', 'sMixerMeState', 'sMixerCounters',
               'sOotPspAudioMeLocalFlags', 'sOotPspAudioReverbDownsampleCmds',
-              'sOotPspAudioMeAssetInvalidations')
+              'sOotPspAudioMeAssetInvalidations',
+              # Media Engine texture jobs (gfx_psp_me_tex.c): uncached ring
+              # and the ME-private conversion buffer.
+              'gGfxPspMeTexSharedStorage', 'gGfxPspMeTexScratch')
     errors = []
     for owner in owners:
         if owner not in by_name:

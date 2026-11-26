@@ -41,6 +41,7 @@
 #if defined(TARGET_PSP)
 #include "oot_psp_performance.h"
 #include "oot_psp_video_thread.h"
+#include "gfx_psp_me_tex.h"
 #endif
 #include "segmented_address.h"
 #include "sys_matrix.h"
@@ -2584,6 +2585,82 @@ static void import_texture_ci8(int tile) {
     gfx_upload_texture(tile, (const uint8_t*)rgba16_buf, width, height, GU_PSM_5551);
 }
 
+#if defined(TARGET_PSP)
+/* Queue the conversion on the Media Engine when the result goes straight to
+ * the swizzled power-of-two upload (no padding, mirroring or resampling).
+ * Produces exactly the import_texture_* output; see gfx_psp_me_tex.h. */
+static bool gfx_import_texture_on_me(int tile) {
+    const TextureTileState* tileState = gfx_get_texture_tile(tile);
+    const uint32_t width = gfx_texture_import_width(tile);
+    const uint32_t height = gfx_texture_import_height(tile);
+    const uint8_t* palette = NULL;
+    uint32_t paletteBytes = 0;
+    unsigned int psm;
+    GfxPspTexDecode decode;
+
+    if (width == 0 || height == 0 || width > UINT16_MAX || height > UINT16_MAX ||
+        !gfx_is_power_of_two(width) || !gfx_is_power_of_two(height) ||
+        gfx_texture_axis_needs_mirror(tileState->cms, tileState->masks, tileState->uls, tileState->lrs) ||
+        gfx_texture_axis_needs_mirror(tileState->cmt, tileState->maskt, tileState->ult, tileState->lrt)) {
+        return false;
+    }
+
+    switch ((tileState->fmt << 4) | tileState->siz) {
+        case (G_IM_FMT_RGBA << 4) | G_IM_SIZ_16b:
+            decode.op = GFX_PSP_TEX_OP_RGBA16; decode.bytesPerTexel = 2; psm = GU_PSM_5551; break;
+        case (G_IM_FMT_RGBA << 4) | G_IM_SIZ_32b:
+            decode.op = GFX_PSP_TEX_OP_COPY; decode.bytesPerTexel = 4; psm = GU_PSM_8888; break;
+        case (G_IM_FMT_IA << 4) | G_IM_SIZ_4b:
+            decode.op = GFX_PSP_TEX_OP_IA4; decode.bytesPerTexel = 4; psm = GU_PSM_8888; break;
+        case (G_IM_FMT_IA << 4) | G_IM_SIZ_8b:
+            decode.op = GFX_PSP_TEX_OP_IA8; decode.bytesPerTexel = 2; psm = GU_PSM_4444; break;
+        case (G_IM_FMT_IA << 4) | G_IM_SIZ_16b:
+            decode.op = GFX_PSP_TEX_OP_IA16; decode.bytesPerTexel = 4; psm = GU_PSM_8888; break;
+        case (G_IM_FMT_I << 4) | G_IM_SIZ_4b:
+            decode.op = GFX_PSP_TEX_OP_I4; decode.bytesPerTexel = 2; psm = GU_PSM_4444; break;
+        case (G_IM_FMT_I << 4) | G_IM_SIZ_8b:
+            decode.op = GFX_PSP_TEX_OP_COPY; decode.bytesPerTexel = 1; psm = GU_PSM_T8; break;
+        case (G_IM_FMT_CI << 4) | G_IM_SIZ_4b:
+            decode.op = GFX_PSP_TEX_OP_CI4; decode.bytesPerTexel = 2; psm = GU_PSM_5551;
+            paletteBytes = 16 * sizeof(uint16_t); break;
+        case (G_IM_FMT_CI << 4) | G_IM_SIZ_8b:
+            decode.op = GFX_PSP_TEX_OP_CI8; decode.bytesPerTexel = 2; psm = GU_PSM_5551;
+            paletteBytes = 256 * sizeof(uint16_t); break;
+        default:
+            return false;
+    }
+
+    decode.src = rdp.loaded_texture[tile].addr;
+    decode.width = (uint16_t)width;
+    decode.height = (uint16_t)height;
+    decode.nibbleOffset = (uint8_t)rdp.loaded_texture[tile].source_nibble_offset;
+    decode.reserved = 0;
+    if (decode.nibbleOffset != rdp.loaded_texture[tile].source_nibble_offset) {
+        return false;
+    }
+    decode.stride = rdp.loaded_texture[tile].row_stride_bytes;
+    if (decode.stride == 0) {
+        decode.stride = gfx_psp_tex_source_row_bytes(&decode);
+    }
+    if (paletteBytes != 0) {
+        gfx_validate_palette_source("import_texture_me");
+        palette = rdp.palette;
+    }
+
+    if (!gfx_psp_me_tex_upload(&decode, palette, paletteBytes, psm)) {
+        return false;
+    }
+#if defined(OOTDEBUG)
+    sPerformanceTextureUploadCount++;
+#endif
+    rendering_state.textures[tile]->mirror_s = false;
+    rendering_state.textures[tile]->mirror_t = false;
+    rendering_state.textures[tile]->upload_width = width;
+    rendering_state.textures[tile]->upload_height = height;
+    return true;
+}
+#endif
+
 static void import_texture(int tile) {
     OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_TEX_IMPORT);
     const TextureTileState* tileState = gfx_get_texture_tile(tile);
@@ -2622,6 +2699,12 @@ static void import_texture(int tile) {
         }
     }
     
+#if defined(TARGET_PSP)
+    if (gfx_import_texture_on_me(tile)) {
+        return;
+    }
+#endif
+
     //int t0 = get_time();
     if (fmt == G_IM_FMT_RGBA) {
         if (siz == G_IM_SIZ_16b) {

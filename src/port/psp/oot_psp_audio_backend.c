@@ -6,6 +6,7 @@
 #include "oot_psp_asset_loader.h"
 #include "oot_psp_audio_commands.h"
 #include "oot_psp_me_entry.h"
+#include "gfx/gfx_psp_me_tex.h"
 #include "oot_psp_mixer.h"
 
 #include <me-core-mapper/me-core.h>
@@ -425,6 +426,8 @@ __attribute__((noinline, aligned(4))) void OotPspAudioBackend_RunMe(void) {
     meLibSync();
     sAudioMeState = OOT_PSP_AUDIO_ME_STATE_IDLE;
     meLibSync();
+    /* Idle time converts renderer textures; audio is checked between jobs. */
+    gfx_psp_me_tex_me_online();
 
     while (sAudioMeState != OOT_PSP_AUDIO_ME_STATE_STOP) {
         if ((sAudioMeState == OOT_PSP_AUDIO_ME_STATE_RUN) ||
@@ -484,11 +487,20 @@ __attribute__((noinline, aligned(4))) void OotPspAudioBackend_RunMe(void) {
             sAudioMeProgress = 2;
             meLibSync();
             sAudioMeState = OOT_PSP_AUDIO_ME_STATE_IDLE;
-        } else {
+        } else if (!gfx_psp_me_tex_me_poll()) {
+            /* Uncached mailbox reads every few cycles keep the shared bus
+             * busy and slow Allegrex (measured in mupen-psp's ME renderer).
+             * Re-check about every 1.5 us; audio jobs last milliseconds. */
             meLibDelayPipeline();
+            for (u32 i = 0; i < 56; i++) {
+                __asm__ volatile("nop; nop; nop; nop; nop; nop; nop; nop");
+            }
         }
     }
 
+    /* Claimed texture jobs finished inside the loop; Allegrex takes over any
+     * job still queued once it sees the worker offline. */
+    gfx_psp_me_tex_me_offline();
     OotPspMixer_ShutdownVme();
     /* Publish shutdown before acknowledging it; the main CPU may then free
      * completion objects and reset the processor without a remaining writer. */

@@ -22,6 +22,13 @@ stubs = r'''
 #include <stdlib.h>
 #include <string.h>
 #include "gfx_psp_submit.c"
+// Media Engine texture jobs: a queued job holds the stall at its gate until
+// it completes; full publications drain; list restarts reset the queue.
+static void* texGate;
+static unsigned texDrains,texResets;
+void* gfx_psp_me_tex_stall_limit(void* cursor) { return texGate ? texGate : cursor; }
+void gfx_psp_me_tex_drain(void) { texGate=NULL; texDrains++; }
+void gfx_psp_me_tex_list_reset(void) { assert(!texGate); texResets++; }
 static unsigned int list[GFX_PSP_COMMAND_LIST_BYTES/sizeof(unsigned int)] __attribute__((aligned(64)));
 static GfxPspGuDisplayList sdkList;
 GfxPspGuDisplayList* gu_list=&sdkList;
@@ -230,7 +237,23 @@ int main(void) {
     gfx_psp_submit_commit_vertices(0);assert(sVertexArenaUsed==0);
     assert(gfx_psp_submit_reserve_vertices(GFX_PSP_VERTEX_ARENA_BYTES+1)==NULL && !sReserveOpen);
     sceGuFinish();sceGuSync(0,0);
-    printf("GE submit: command parity, 12 draws/220 triangles, batched writeback, in-place batches, arena lifetime, multipass uploads and rollover passed\n");
+    // A pending ME texture job: the batch threshold publishes only up to the
+    // job's transfer, keeps retrying on later draws, and catches up once the
+    // job is done. The finish drains the queue before the stall reaches it.
+    reset();
+    for (int i=0;i<5;i++) draw(3);
+    texGate=gu_list->current;unsigned gateWords=(unsigned*)texGate-list;
+    for (int i=0;i<7;i++) draw(3);
+    assert(updates==1 && publishedWords==gateWords && sPendingDraws==12);
+    draw(3);assert(updates==1); // Still held: no redundant stall update.
+    texGate=NULL;draw(3);
+    assert(updates==2 && published==gu_list->current && sPendingDraws==0);
+    texGate=gu_list->current;draw(3);
+    unsigned drains=texDrains;sceGuFinish();
+    assert(texDrains==drains+1 && !texGate && published==gu_list->current);
+    sceGuSync(0,0);
+    unsigned resets=texResets;reset();assert(texResets==resets+1);
+    printf("GE submit: ME texture gating, command parity, 12 draws/220 triangles, batched writeback, in-place batches, arena lifetime, multipass uploads and rollover passed\n");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='oot-ge-submit-') as directory:

@@ -83,6 +83,8 @@ void gfx_scegu_upload_shadow_mask(int tile,unsigned textureId,const OotPspShadow
 }
 static void import_texture_i8(int tile) { assert(tile==0 && rdp.loaded_texture[tile].shadow==NULL);cpuUploads++; }
 static void unused_import(int tile) { (void)tile;abort(); }
+/* Shadow masks return before the Media Engine path; CPU imports decline it. */
+static bool gfx_import_texture_on_me(int tile) { assert(rdp.loaded_texture[tile].shadow==NULL);return false; }
 '''
 for name in re.findall(r"\b(import_texture_\w+)\(tile\)", function("import_texture")):
     if name != "import_texture_i8":

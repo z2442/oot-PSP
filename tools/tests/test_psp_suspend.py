@@ -630,6 +630,12 @@ static void meLibDelayPipeline(void) {
     else if(entryTest==2) {assert(sAudioMeState==OOT_PSP_AUDIO_ME_STATE_HALTED);longjmp(halted,2);}
     else assert(0);
 }
+// Renderer texture jobs share the worker loop; none are queued here. The
+// worker announces itself before polling and retracts before halting.
+static int meTexOnline;
+static void gfx_psp_me_tex_me_online(void) {meTexOnline=1;}
+static void gfx_psp_me_tex_me_offline(void) {assert(meTexOnline);meTexOnline=0;}
+static int gfx_psp_me_tex_me_poll(void) {assert(meTexOnline);return 0;}
 // Model the leaf assembly cache reset; the linked-code test verifies its
 // opcodes and that it cannot touch a live C stack or call a writeback helper.
 static void meLibOnProcess(void) {

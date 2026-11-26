@@ -1442,6 +1442,7 @@ PSP_PORT_RUNTIME_SOURCES := \
 	src/port/psp/gfx/gfx_fast3d.c \
 	src/port/psp/gfx/gfx_scegu.c \
 	src/port/psp/gfx/gfx_psp_submit.c \
+	src/port/psp/gfx/gfx_psp_me_tex.c \
 	src/port/psp/gfx/gfx_window_psp.c \
 	src/port/psp/gfx/psp_texture_manager.c \
 	src/port/psp/oot_psp_asset_builder.c \
@@ -1798,6 +1799,8 @@ $(PSP_PORT_BUILD_DIR)/src/audio/internal/seqplayer.o: PSP_PORT_CFLAGS += -DMML_V
 $(PSP_PORT_BUILD_DIR)/src/port/psp/gfx/gfx_fast3d.o: PSP_PORT_CFLAGS := $(PSP_PORT_GFX_HOT_CFLAGS)
 $(PSP_PORT_BUILD_DIR)/src/port/psp/oot_psp_audio_backend.o: PSP_PORT_CFLAGS := $(PSP_PORT_AUDIO_ME_CFLAGS)
 $(PSP_PORT_BUILD_DIR)/src/port/psp/oot_psp_mixer.o: PSP_PORT_CFLAGS := $(PSP_PORT_AUDIO_ME_CFLAGS)
+# Runs on the Media Engine: no -pg instrumentation.
+$(PSP_PORT_BUILD_DIR)/src/port/psp/gfx/gfx_psp_me_tex.o: PSP_PORT_CFLAGS := $(PSP_PORT_AUDIO_ME_CFLAGS)
 
 
 $(PSP_PORT_BUILD_MODE_STAMP): FORCE

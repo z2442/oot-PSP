@@ -18,6 +18,13 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+/* gfx_psp_me_tex.c / gfx_scegu.c. A GE transfer from a Media Engine upload
+ * may still be queued for storage a CPU upload is about to overwrite. */
+bool gfx_psp_me_tex_cpu_write_conflicts(const void* location, size_t size);
+void gfx_scegu_sync_texture_cache(void);
 
 static struct PSP_Texture textures[TEXMAN_MAX_TEXTURES];
 static void *psp_tex_buffer = NULL;
@@ -503,6 +510,55 @@ struct PSP_Texture *texman_prepare_gpu_texture(unsigned int num, int width, int 
     return texture;
 }
 
+/* Reserve swizzled storage for the active texture whose contents a queued GE
+ * transfer will write (gfx_psp_me_tex.c). Same validation and metadata as
+ * texman_upload_swizzle; the caller emits the transfer and binds. NULL means
+ * the caller must use the CPU upload instead. */
+struct PSP_Texture *texman_prepare_swizzled_copy(int width, int height, unsigned int type,
+                                                 unsigned int *texNum) {
+    unsigned int size = getMemorySize(width, height, type);
+    unsigned int widthBytes = getTexWidthBytes(width, type);
+    unsigned int tex_num = texman_active_texture_id();
+    struct PSP_Texture *current;
+    uintptr_t location;
+
+    if ((size == 0) || (tex_num == 0) || (widthBytes < 16) || (height < 8) ||
+        ((widthBytes & 15U) != 0) || (((unsigned int)height & 7U) != 0)) {
+        return NULL;
+    }
+
+    current = texman_reserve_memory(width, height, type);
+    if (current == NULL) {
+        return NULL;
+    }
+
+    /* Cached (RAM) storage must own whole cache lines. Otherwise a CPU upload
+     * into a neighboring texture could write a stale copy of this line back
+     * after the GE transfer. Uncached VRAM storage has no such line. */
+    location = (uintptr_t)current->location;
+    if (((location & PSP_UNCACHED_ADDR_MASK) == 0) && (((location | size) & 63U) != 0)) {
+        return NULL;
+    }
+
+    if ((current->type != type) || (current->swizzled != GU_TRUE)) {
+        if (sPspTexGuBound == tex_num) {
+            sPspTexGuBound = 0;
+        }
+    }
+
+    current->width = width;
+    current->height = height;
+    current->type = type;
+    current->swizzled = GU_TRUE;
+
+    if ((location & PSP_UNCACHED_ADDR_MASK) == 0) {
+        /* GE writes bypass CPU caches; drop any old cached copy. */
+        sceKernelDcacheWritebackInvalidateRange(current->location, size);
+    }
+    *texNum = tex_num;
+    return current;
+}
+
 static void texman_ensure_intensity_clut(void) {
     unsigned int i;
 
@@ -604,6 +660,11 @@ void texman_upload_swizzle(int width, int height, unsigned int type, const void 
     current->height = height;
     current->type = type;
 
+    if (gfx_psp_me_tex_cpu_write_conflicts(current->location, size)) {
+        /* An earlier GE transfer in this list targets this storage. */
+        gfx_scegu_sync_texture_cache();
+    }
+
     /* Width passed to swizzle_fast is in bytes, not pixels. */
     swizzle_fast(current->location, buffer, widthBytes, height);
     current->swizzled = GU_TRUE;
@@ -655,6 +716,11 @@ void texman_upload(int width, int height, unsigned int type, const void *buffer)
     current->height = height;
     current->type = type;
     current->swizzled = GU_FALSE;
+
+    if (gfx_psp_me_tex_cpu_write_conflicts(current->location, texman_storage_size(width, height, type))) {
+        /* An earlier GE transfer in this list targets this storage. */
+        gfx_scegu_sync_texture_cache();
+    }
 
     if (rowBytes == stride) {
         OotPsp_MemcpyVfpu(current->location, buffer, size);
