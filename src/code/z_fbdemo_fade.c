@@ -133,7 +133,7 @@ s32 TransitionFade_IsDone(void* thisx) {
 void TransitionFade_SetColor(void* thisx, u32 color) {
     TransitionFade* this = (TransitionFade*)thisx;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     /* RGBA8 uses N64 byte order. Unpack it before accessing the channels
      * through this union on the little-endian PSP. */
     this->color.r = (color >> 24) & 0xFF;

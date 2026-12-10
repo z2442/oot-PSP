@@ -6,7 +6,7 @@
 #include "light.h"
 #include "play_state.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_renderer.h"
 #endif
 
@@ -334,7 +334,7 @@ void Lights_GlowCheck(PlayState* play) {
             f32 cappedInvWDest;
             f32 wX;
             f32 wY;
-#if !PLATFORM_PSP
+#if !PLATFORM_PSP && !PLATFORM_PC
             s32 wZ;
             s32 zBuf;
 #endif
@@ -349,7 +349,7 @@ void Lights_GlowCheck(PlayState* play) {
 
             if ((multDest.z > 1.0f) && (fabsf(wX) < 1.0f) && (fabsf(wY) < 1.0f)) {
                 // Obtain the z-buffer value for the screen pixel corresponding to the center of the glow.
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 if (OotPspRenderer_DepthTest((s32)((wX * (SCREEN_WIDTH / 2)) + (SCREEN_WIDTH / 2)),
                                              (s32)((wY * -(SCREEN_HEIGHT / 2)) + (SCREEN_HEIGHT / 2)),
                                              multDest.z * cappedInvWDest)) {

@@ -5,7 +5,7 @@
 #endif
 #include "printf.h"
 #include "sys_matrix.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
 #endif
 #include "ultra64.h"
@@ -624,7 +624,7 @@ void Matrix_SetTranslateRotateYXZ(f32 translateX, f32 translateY, f32 translateZ
 }
 
 Mtx* Matrix_MtxFToMtx(MtxF* src, Mtx* dest) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     guMtxF2L(src->mf, dest);
     return dest;
 #else
@@ -706,7 +706,7 @@ Mtx* Matrix_ToMtx(Mtx* dest, const char* file, int line) {
 }
 
 Mtx* Matrix_Finalize(GraphicsContext* gfxCtx, const char* file, int line) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Mtx* result = Matrix_ToMtx(GRAPH_ALLOC(gfxCtx, sizeof(Mtx)), file, line);
     OotPspFrameInterpolation_Record(result, sCurrentMatrix->mf, __builtin_return_address(0));
     return result;
@@ -722,7 +722,7 @@ Mtx* Matrix_ToMtx(Mtx* dest) {
 }
 
 Mtx* Matrix_Finalize(GraphicsContext* gfxCtx) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Mtx* result = Matrix_ToMtx(GRAPH_ALLOC(gfxCtx, sizeof(Mtx)));
     OotPspFrameInterpolation_Record(result, sCurrentMatrix->mf, __builtin_return_address(0));
     return result;
@@ -789,7 +789,7 @@ void Matrix_MtxFCopy(MtxF* dest, MtxF* src) {
 }
 
 void Matrix_MtxToMtxF(Mtx* src, MtxF* dest) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     guMtxL2F(dest->mf, src);
 #else
     u16* m1 = (u16*)&src->m[0][0];

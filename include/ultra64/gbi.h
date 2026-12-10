@@ -1990,10 +1990,22 @@ typedef Gdma Gvtx;
 /*
  * Generic Gfx Packet
  */
+#if defined(TARGET_PC)
+#include "stdint.h"
+/* 64-bit PC: display list words are pointer-sized so w1 can hold a host
+ * address. w0 still carries only the 32-bit command word. */
+typedef uintptr_t GfxWordValue;
+typedef struct Gwords {
+    uintptr_t w0;
+    uintptr_t w1;
+} Gwords;
+#else
+typedef unsigned int GfxWordValue;
 typedef struct Gwords {
     unsigned int w0;
     unsigned int w1;
 } Gwords;
+#endif
 
 /*
  * This union is the fundamental type of the display list.
@@ -2049,14 +2061,14 @@ _DW({                                       \
                                             \
     _g->words.w0 = (_SHIFTL((c), 24,  8) |  \
                     _SHIFTL((l),  0, 24));  \
-    _g->words.w1 = (unsigned int)(s);       \
+    _g->words.w1 = (GfxWordValue)(s);       \
 })
 
 #define gsDma0p(c, s, l)    \
 {                           \
    (_SHIFTL((c), 24,  8) |  \
     _SHIFTL((l),  0, 24)),  \
-    (unsigned int)(s)       \
+    (GfxWordValue)(s)       \
 }
 
 #define gDma1p(pkt, c, s, l, p)             \
@@ -2066,7 +2078,7 @@ _DW({                                       \
     _g->words.w0 = (_SHIFTL((c), 24,  8) |  \
                     _SHIFTL((p), 16,  8) |  \
                     _SHIFTL((l),  0, 16));  \
-    _g->words.w1 = (unsigned int)(s);       \
+    _g->words.w1 = (GfxWordValue)(s);       \
 })
 
 #define gsDma1p(c, s, l, p) \
@@ -2074,7 +2086,7 @@ _DW({                                       \
    (_SHIFTL((c), 24,  8) |  \
     _SHIFTL((p), 16,  8) |  \
     _SHIFTL((l),  0, 16)),  \
-    (unsigned int)(s)       \
+    (GfxWordValue)(s)       \
 }
 
 #define gDma2p(pkt, c, adrs, len, idx, ofs)             \
@@ -2085,7 +2097,7 @@ _DW({                                                   \
                     _SHIFTL(((len) - 1) / 8, 19, 5) |   \
                     _SHIFTL((ofs) / 8,        8, 8) |   \
                     _SHIFTL((idx),            0, 8));   \
-    _g->words.w1 = (unsigned int)(adrs);                \
+    _g->words.w1 = (GfxWordValue)(adrs);                \
 })
 
 #define gsDma2p(c, adrs, len, idx, ofs) \
@@ -2094,7 +2106,7 @@ _DW({                                                   \
     _SHIFTL(((len) - 1) / 8, 19, 5) |   \
     _SHIFTL((ofs) / 8,        8, 8) |   \
     _SHIFTL((idx),            0, 8)),   \
-    (unsigned int)(adrs)                \
+    (GfxWordValue)(adrs)                \
 }
 
 #define gSPNoOp(pkt)    gDma0p(pkt, G_SPNOOP, 0, 0)
@@ -2127,7 +2139,7 @@ _DW({                                               \
     _g->words.w0 = (_SHIFTL(G_VTX,      24, 8) |    \
                     _SHIFTL((n),        12, 8) |    \
                     _SHIFTL((v0) + (n),  1, 7));    \
-    _g->words.w1 = (unsigned int)(v);               \
+    _g->words.w1 = (GfxWordValue)(v);               \
 })
 
 # define    gsSPVertex(v, n, v0)    \
@@ -2135,7 +2147,7 @@ _DW({                                               \
    (_SHIFTL(G_VTX,      24, 8) |    \
     _SHIFTL((n),        12, 8) |    \
     _SHIFTL((v0) + (n),  1, 7)),    \
-    (unsigned int)(v)               \
+    (GfxWordValue)(v)               \
 }
 #elif   (defined(F3DEX_GBI) || defined(F3DLP_GBI))
 /*
@@ -2200,13 +2212,13 @@ _DW({                                   \
     Gfx *_g = (Gfx *)(pkt);             \
                                         \
     _g->words.w0 = _SHIFTL((c), 24, 8); \
-    _g->words.w1 = (unsigned int)(p0);  \
+    _g->words.w1 = (GfxWordValue)(p0);  \
 })
 
 #define gsImmp1(c, p0)      \
 {                           \
     _SHIFTL((c), 24, 8),    \
-    (unsigned int)(p0)      \
+    (GfxWordValue)(p0)      \
 }
 
 #define gImmp2(pkt, c, p0, p1)              \
@@ -2250,7 +2262,7 @@ _DW({                                       \
     _g->words.w0 = (_SHIFTL((c),  24,  8) | \
                     _SHIFTL((p0),  8, 16) | \
                     _SHIFTL((p1),  0,  8)); \
-    _g->words.w1 = (unsigned int) (dat);    \
+    _g->words.w1 = (GfxWordValue) (dat);    \
 })
 
 #define gsImmp21(c, p0, p1, dat)    \
@@ -2258,7 +2270,7 @@ _DW({                                       \
    (_SHIFTL((c),  24,  8) |         \
     _SHIFTL((p0),  8, 16) |         \
     _SHIFTL((p1),  0,  8)),         \
-    (unsigned int) (dat)            \
+    (GfxWordValue) (dat)            \
 }
 
 #ifdef  F3DEX_GBI_2
@@ -2562,7 +2574,7 @@ _DW({                                                           \
                                                                 \
     _g->words.w0 = (_SHIFTL(G_CULLDL, 24, 8) |                  \
                     ((0x0F & (vstart)) * 40));                  \
-    _g->words.w1 = (unsigned int)((0x0F & ((vend) + 1)) * 40);  \
+    _g->words.w1 = (GfxWordValue)((0x0F & ((vend) + 1)) * 40);  \
 })
 
 #define gsSPCullDisplayList(vstart,vend)    \
@@ -2674,14 +2686,14 @@ _DW({                                               \
     _g->words.w0 = (_SHIFTL(G_MODIFYVTX, 24,  8) |  \
                     _SHIFTL((where),     16,  8) |  \
                     _SHIFTL((vtx) * 2,    0, 16));  \
-    _g->words.w1 = (unsigned int)(val);             \
+    _g->words.w1 = (GfxWordValue)(val);             \
 })
 # define gsSPModifyVertex(vtx, where, val)  \
 {                                           \
    (_SHIFTL(G_MODIFYVTX, 24,  8) |          \
     _SHIFTL((where),     16,  8) |          \
     _SHIFTL((vtx) * 2,    0, 16)),          \
-    (unsigned int)(val)                     \
+    (GfxWordValue)(val)                     \
 }
 #else
 # define gSPModifyVertex(pkt, vtx, where, val)          \
@@ -2726,7 +2738,7 @@ _DW({                                                                       \
     Gfx *_g = (Gfx *)(pkt);                                                 \
                                                                             \
     _g->words.w0 = _SHIFTL(G_RDPHALF_1, 24, 8);                             \
-    _g->words.w1 = (unsigned int)(dl);                                      \
+    _g->words.w1 = (GfxWordValue)(dl);                                      \
                                                                             \
     _g = (Gfx *)(pkt);                                                      \
                                                                             \
@@ -2739,7 +2751,7 @@ _DW({                                                                       \
 #define gsSPBranchLessZrg(dl, vtx, zval, near, far, flag, zmin, zmax)   \
 {                                                                       \
     _SHIFTL(G_RDPHALF_1, 24, 8),                                        \
-    (unsigned int)(dl),                                                 \
+    (GfxWordValue)(dl),                                                 \
 },                                                                      \
 {                                                                       \
    (_SHIFTL(G_BRANCH_Z, 24, 8) |                                        \
@@ -2765,26 +2777,26 @@ _DW({                                               \
     Gfx *_g = (Gfx *)(pkt);                         \
                                                     \
     _g->words.w0 = _SHIFTL(G_RDPHALF_1, 24, 8);     \
-    _g->words.w1 = (unsigned int)(dl);              \
+    _g->words.w1 = (GfxWordValue)(dl);              \
                                                     \
     _g = (Gfx *)(pkt);                              \
                                                     \
     _g->words.w0 = (_SHIFTL(G_BRANCH_Z, 24,  8) |   \
                     _SHIFTL((vtx) * 5,  12, 12) |   \
                     _SHIFTL((vtx) * 2,   0, 12));   \
-    _g->words.w1 = (unsigned int)(zval);            \
+    _g->words.w1 = (GfxWordValue)(zval);            \
 })
 
 #define gsSPBranchLessZraw(dl, vtx, zval)   \
 {                                           \
     _SHIFTL(G_RDPHALF_1, 24, 8),            \
-    (unsigned int)(dl),                     \
+    (GfxWordValue)(dl),                     \
 },                                          \
 {                                           \
    (_SHIFTL(G_BRANCH_Z, 24,  8) |           \
     _SHIFTL((vtx) * 5,  12, 12) |           \
     _SHIFTL((vtx) * 2,   0, 12)),           \
-    (unsigned int)(zval),                   \
+    (GfxWordValue)(zval),                   \
 }
 
 /*
@@ -2798,24 +2810,24 @@ _DW({                                                       \
     Gfx *_g = (Gfx *)(pkt);                                 \
                                                             \
     _g->words.w0 = _SHIFTL(G_RDPHALF_1, 24, 8);             \
-    _g->words.w1 = (unsigned int)(uc_dstart);               \
+    _g->words.w1 = (GfxWordValue)(uc_dstart);               \
                                                             \
     _g = (Gfx *)(pkt);                                      \
                                                             \
     _g->words.w0 = (_SHIFTL(G_LOAD_UCODE,        24,  8) |  \
                     _SHIFTL((int)(uc_dsize) - 1,  0, 16));  \
-    _g->words.w1 = (unsigned int)(uc_start);                \
+    _g->words.w1 = (GfxWordValue)(uc_start);                \
 })
 
 #define gsSPLoadUcodeEx(uc_start, uc_dstart, uc_dsize)  \
 {                                                       \
     _SHIFTL(G_RDPHALF_1, 24, 8),                        \
-    (unsigned int)(uc_dstart),                          \
+    (GfxWordValue)(uc_dstart),                          \
 },                                                      \
 {                                                       \
    (_SHIFTL(G_LOAD_UCODE,        24,  8) |              \
     _SHIFTL((int)(uc_dsize) - 1,  0, 16)),              \
-    (unsigned int)(uc_start),                           \
+    (GfxWordValue)(uc_start),                           \
 }
 
 #define gSPLoadUcode(pkt, uc_start, uc_dstart)  \
@@ -2843,7 +2855,7 @@ _DW({                                               \
                     _SHIFTL((flag), 23, 1) |        \
                     _SHIFTL((dmem) / 8, 13, 10) |   \
                     _SHIFTL((size) - 1, 0, 12));    \
-    _g->words.w1 = (unsigned int)(dram);            \
+    _g->words.w1 = (GfxWordValue)(dram);            \
 })
 
 #define gsSPDma_io(flag, dmem, dram, size)  \
@@ -2852,7 +2864,7 @@ _DW({                                               \
     _SHIFTL((flag),     23,  1) |           \
     _SHIFTL((dmem) / 8, 13, 10) |           \
     _SHIFTL((size) - 1,  0, 12)),           \
-    (unsigned int)(dram)                    \
+    (GfxWordValue)(dram)                    \
 }
 
 #define gSPDmaRead(pkt,dmem,dram,size)  gSPDma_io((pkt),0,(dmem),(dram),(size))
@@ -3326,13 +3338,13 @@ _DW({                                                   \
     Gfx *_g = (Gfx *)(pkt);                             \
                                                         \
     _g->words.w0 = _SHIFTL(G_SETGEOMETRYMODE, 24, 8);   \
-    _g->words.w1 = (unsigned int)(word);                \
+    _g->words.w1 = (GfxWordValue)(word);                \
 })
 
 #define gsSPSetGeometryMode(word)       \
 {                                       \
     _SHIFTL(G_SETGEOMETRYMODE, 24, 8),  \
-    (unsigned int)(word)                \
+    (GfxWordValue)(word)                \
 }
 
 #define gSPClearGeometryMode(pkt, word)                 \
@@ -3340,13 +3352,13 @@ _DW({                                                   \
     Gfx *_g = (Gfx *)(pkt);                             \
                                                         \
     _g->words.w0 = _SHIFTL(G_CLEARGEOMETRYMODE, 24, 8); \
-    _g->words.w1 = (unsigned int)(word);                \
+    _g->words.w1 = (GfxWordValue)(word);                \
 })
 
 #define gsSPClearGeometryMode(word)         \
 {                                           \
     _SHIFTL(G_CLEARGEOMETRYMODE, 24, 8),    \
-    (unsigned int)(word)                    \
+    (GfxWordValue)(word)                    \
 }
 #endif  /* F3DEX_GBI_2 */
 
@@ -3358,7 +3370,7 @@ _DW({                                                       \
     _g->words.w0 = (_SHIFTL(cmd,                24, 8) |    \
                     _SHIFTL(32 - (sft) - (len),  8, 8) |    \
                     _SHIFTL((len) - 1,           0, 8));    \
-    _g->words.w1 = (unsigned int)(data);                    \
+    _g->words.w1 = (GfxWordValue)(data);                    \
 })
 
 #define gsSPSetOtherMode(cmd, sft, len, data)   \
@@ -3366,7 +3378,7 @@ _DW({                                                       \
    (_SHIFTL(cmd,                24, 8) |        \
     _SHIFTL(32 - (sft) - (len),  8, 8) |        \
     _SHIFTL((len) - 1,           0, 8)),        \
-    (unsigned int)(data)                        \
+    (GfxWordValue)(data)                        \
 }
 #else
 #define gSPSetOtherMode(pkt, cmd, sft, len, data)   \
@@ -3376,7 +3388,7 @@ _DW({                                               \
     _g->words.w0 = (_SHIFTL(cmd, 24, 8) |           \
                     _SHIFTL(sft,  8, 8) |           \
                     _SHIFTL(len,  0, 8));           \
-    _g->words.w1 = (unsigned int)(data);            \
+    _g->words.w1 = (GfxWordValue)(data);            \
 })
 
 #define gsSPSetOtherMode(cmd, sft, len, data)   \
@@ -3384,7 +3396,7 @@ _DW({                                               \
    (_SHIFTL(cmd, 24, 8) |                       \
     _SHIFTL(sft,  8, 8) |                       \
     _SHIFTL(len,  0, 8)),                       \
-    (unsigned int)(data)                        \
+    (GfxWordValue)(data)                        \
 }
 #endif
 
@@ -3494,7 +3506,7 @@ _DW({                                               \
                     _SHIFTL(fmt,         21,  3) |  \
                     _SHIFTL(siz,         19,  2) |  \
                     _SHIFTL((width) - 1,  0, 12));  \
-    _g->words.w1 = (unsigned int)(i);               \
+    _g->words.w1 = (GfxWordValue)(i);               \
 })
 
 #define gsSetImage(cmd, fmt, siz, width, i) \
@@ -3503,7 +3515,7 @@ _DW({                                               \
     _SHIFTL(fmt,         21,  3) |          \
     _SHIFTL(siz,         19,  2) |          \
     _SHIFTL((width) - 1,  0, 12)),          \
-    (unsigned int)(i)                       \
+    (GfxWordValue)(i)                       \
 }
 
 #define gDPSetColorImage(pkt, f, s, w, i)   gSetImage(pkt, G_SETCIMG, f, s, w, i)
@@ -3530,14 +3542,14 @@ _DW({                                               \
                                                     \
     _g->words.w0 = (_SHIFTL(G_SETCOMBINE, 24,  8) | \
                     _SHIFTL(muxs0,         0, 24)); \
-    _g->words.w1 = (unsigned int)(muxs1);           \
+    _g->words.w1 = (GfxWordValue)(muxs1);           \
 })
 
 #define gsDPSetCombine(muxs0, muxs1)    \
 {                                       \
    (_SHIFTL(G_SETCOMBINE, 24,  8) |     \
     _SHIFTL(muxs0,         0, 24)),     \
-    (unsigned int)(muxs1)               \
+    (GfxWordValue)(muxs1)               \
 }
 
 #define GCCc0w0(saRGB0, mRGB0, saA0, mA0)   \
@@ -3574,7 +3586,7 @@ _DW({                                                                       \
                                     G_ACMUX_##Aa0, G_ACMUX_##Ac0) |         \
                             GCCc1w0(G_CCMUX_##a1,  G_CCMUX_##c1),           \
                         0, 24));                                            \
-    _g->words.w1 =  (unsigned int)(GCCc0w1(G_CCMUX_##b0,  G_CCMUX_##d0,     \
+    _g->words.w1 =  (GfxWordValue)(GCCc0w1(G_CCMUX_##b0,  G_CCMUX_##d0,     \
                                            G_ACMUX_##Ab0, G_ACMUX_##Ad0) |  \
                                    GCCc1w1(G_CCMUX_##b1,  G_ACMUX_##Aa1,    \
                                            G_ACMUX_##Ac1, G_CCMUX_##d1,     \
@@ -3589,7 +3601,7 @@ _DW({                                                                       \
                     G_ACMUX_##Aa0, G_ACMUX_##Ac0) |             \
             GCCc1w0(G_CCMUX_##a1,  G_CCMUX_##c1),               \
         0, 24)),                                                \
-    (unsigned int)(GCCc0w1(G_CCMUX_##b0,  G_CCMUX_##d0,         \
+    (GfxWordValue)(GCCc0w1(G_CCMUX_##b0,  G_CCMUX_##d0,         \
                            G_ACMUX_##Ab0, G_ACMUX_##Ad0) |      \
                    GCCc1w1(G_CCMUX_##b1,  G_ACMUX_##Aa1,        \
                            G_ACMUX_##Ac1, G_CCMUX_##d1,         \
@@ -3614,13 +3626,13 @@ _DW({                                   \
     Gfx *_g = (Gfx *)(pkt);             \
                                         \
     _g->words.w0 = _SHIFTL(c, 24, 8);   \
-    _g->words.w1 = (unsigned int)(d);   \
+    _g->words.w1 = (GfxWordValue)(d);   \
 })
 
 #define gsDPSetColor(c, d)  \
 {                           \
     _SHIFTL(c, 24, 8),      \
-    (unsigned int)(d)       \
+    (GfxWordValue)(d)       \
 }
 
 #define DPRGBColor(pkt, cmd, r, g, b, a)    \
@@ -3727,14 +3739,14 @@ _DW({                                                   \
                                                         \
     _g->words.w0 = (_SHIFTL(G_RDPSETOTHERMODE, 24, 8) | \
                     _SHIFTL(mode0, 0, 24));             \
-    _g->words.w1 = (unsigned int)(mode1);               \
+    _g->words.w1 = (GfxWordValue)(mode1);               \
 })
 
 #define gsDPSetOtherMode(mode0, mode1)      \
 {                                           \
    (_SHIFTL(G_RDPSETOTHERMODE, 24,  8) |    \
     _SHIFTL(mode0,              0, 24)),    \
-    (unsigned int)(mode1)                   \
+    (GfxWordValue)(mode1)                   \
 }
 
 /*
@@ -5128,15 +5140,15 @@ _DW({                                                                           
 })
 
 #define gsDPWord(wordhi, wordlo)                    \
-    gsImmp1(G_RDPHALF_1, (unsigned int)(wordhi)),   \
-    gsImmp1(G_RDPHALF_2, (unsigned int)(wordlo))
+    gsImmp1(G_RDPHALF_1, (GfxWordValue)(wordhi)),   \
+    gsImmp1(G_RDPHALF_2, (GfxWordValue)(wordlo))
 
 #define gDPWord(pkt, wordhi, wordlo)                    \
 _DW({                                                   \
     Gfx *_g = (Gfx *)(pkt);                             \
                                                         \
-    gImmp1(pkt, G_RDPHALF_1, (unsigned int)(wordhi));   \
-    gImmp1(pkt, G_RDPHALF_2, (unsigned int)(wordlo));   \
+    gImmp1(pkt, G_RDPHALF_1, (GfxWordValue)(wordhi));   \
+    gImmp1(pkt, G_RDPHALF_2, (GfxWordValue)(wordlo));   \
 })
 
 #define gDPFullSync(pkt)        gDPNoParam(pkt, G_RDPFULLSYNC)

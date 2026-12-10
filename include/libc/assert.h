@@ -6,7 +6,7 @@
 #endif
 
 // Runtime assertions
-#if defined(TARGET_PSP) || defined(PLATFORM_PSP)
+#if defined(TARGET_PSP) || defined(PLATFORM_PSP) || defined(TARGET_PC)
 __attribute__((noreturn)) void oot_psp_assert(const char* assertion, const char* file, int line);
 #else
 __attribute__((noreturn)) void __assert(const char* assertion, const char* file, int line);
@@ -15,13 +15,13 @@ __attribute__((noreturn)) void __assert(const char* assertion, const char* file,
 // assert for matching
 #ifndef NDEBUG
 # ifndef NON_MATCHING
-#  if defined(TARGET_PSP) || defined(PLATFORM_PSP)
+#  if defined(TARGET_PSP) || defined(PLATFORM_PSP) || defined(TARGET_PC)
 #   define ASSERT(cond, msg, file, line) ((cond) ? ((void)0) : oot_psp_assert(msg, file, line))
 #  else
 #   define ASSERT(cond, msg, file, line) ((cond) ? ((void)0) : __assert(msg, file, line))
 #  endif
 # else
-#  if defined(TARGET_PSP) || defined(PLATFORM_PSP)
+#  if defined(TARGET_PSP) || defined(PLATFORM_PSP) || defined(TARGET_PC)
 #   define ASSERT(cond, msg, file, line) ((cond) ? ((void)0) : oot_psp_assert(#cond, __FILE__, __LINE__))
 #  else
 #   define ASSERT(cond, msg, file, line) ((cond) ? ((void)0) : __assert(#cond, __FILE__, __LINE__))

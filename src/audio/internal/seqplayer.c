@@ -20,7 +20,7 @@
 #include "attributes.h"
 #include "ultra64.h"
 #include "audio.h"
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #include <string.h>
 #endif
 
@@ -31,9 +31,16 @@ static_assert(MML_VERSION == MML_VERSION_OOT, "This file implements the OoT vers
 
 #define PROCESS_SCRIPT_END -1
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
+#if defined(TARGET_PC)
+/* PC game memory, assets and the exe image all live above 4 GiB
+ * (OOT_PC_LOW_ADDRESS_LIMIT) and below the top of user space. */
+#define OOT_PSP_AUDIO_NATIVE_PTR_START 0x100000000ULL
+#define OOT_PSP_AUDIO_NATIVE_PTR_END   0x800000000000ULL
+#else
 #define OOT_PSP_AUDIO_NATIVE_PTR_START 0x08000000U
 #define OOT_PSP_AUDIO_NATIVE_PTR_END   0x0C000000U
+#endif
 #define OOT_PSP_AUDIO_SEQ_SPAN_CACHE_COUNT 8
 
 typedef struct {
@@ -56,7 +63,7 @@ static OotPspAudioSeqSpanCacheEntry* sOotPspAudioSeqSpanCacheLast;
 static OotPspAudioSeqSpanCacheEntry sOotPspAudioSeqSpanCache[OOT_PSP_AUDIO_SEQ_SPAN_CACHE_COUNT];
 
 static s32 OotPspAudio_IsAlignedNativePtr(const void* ptr) {
-    u32 addr = (u32)ptr;
+    uintptr_t addr = (uintptr_t)ptr;
 
     return (addr >= OOT_PSP_AUDIO_NATIVE_PTR_START) && (addr < OOT_PSP_AUDIO_NATIVE_PTR_END) && ((addr & 3) == 0);
 }
@@ -244,7 +251,7 @@ static s32 AudioSeq_CanIndexWithTR(s8 value) {
     return value != SEQ_IO_VAL_NONE;
 }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 static u32 OotPspAudio_GetRealSequenceId(u32 seqId) {
     AudioTable* table = gAudioCtx.sequenceTable;
 
@@ -359,8 +366,8 @@ static s32 OotPspAudio_IsSeqRange(SequencePlayer* seqPlayer, const void* ptr, u3
     AudioTable* table = gAudioCtx.sequenceTable;
     u8* base;
     u32 len;
-    u32 addr;
-    u32 baseAddr;
+    uintptr_t addr;
+    uintptr_t baseAddr;
 
     if (ptr == NULL) {
         return false;
@@ -374,8 +381,8 @@ static s32 OotPspAudio_IsSeqRange(SequencePlayer* seqPlayer, const void* ptr, u3
         return false;
     }
 
-    addr = (u32)ptr;
-    baseAddr = (u32)base;
+    addr = (uintptr_t)ptr;
+    baseAddr = (uintptr_t)base;
     return (addr >= baseAddr) && (addr <= (baseAddr + len - size));
 }
 
@@ -386,7 +393,7 @@ static u8* OotPspAudio_GetSeqPtr(SequencePlayer* seqPlayer, u32 offset, u32 size
     if (!OotPspAudio_GetSequenceSpan(seqPlayer, &base, &len) || (size > len) || (offset > (len - size))) {
         OotPspAudio_LogBadSeqPtr(
             op, seqPlayer,
-            OotPspAudio_IsAlignedNativePtr(seqPlayer) ? (void*)((u32)seqPlayer->seqData + offset) : NULL, size);
+            OotPspAudio_IsAlignedNativePtr(seqPlayer) ? (void*)((uintptr_t)seqPlayer->seqData + offset) : NULL, size);
         return NULL;
     }
 
@@ -449,7 +456,7 @@ static s32 OotPspAudio_ReadDynTableU16(SequencePlayer* seqPlayer, SequenceChanne
     }
 
     offset = index * 2;
-    data = (u8*)((u32)channel->dynTable + offset);
+    data = (u8*)((uintptr_t)channel->dynTable + offset);
     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, data, 2, op)) {
         channel->dynTable = NULL;
         return false;
@@ -468,7 +475,7 @@ static s32 OotPspAudio_ReadDynTableU8(SequencePlayer* seqPlayer, SequenceChannel
         return false;
     }
 
-    data = (u8*)((u32)channel->dynTable + index);
+    data = (u8*)((uintptr_t)channel->dynTable + index);
     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, data, 1, op)) {
         channel->dynTable = NULL;
         return false;
@@ -590,7 +597,7 @@ u8 sSeqInstructionArgsTable[] = {
     CMD_ARGS_0(),    // ASEQ_OP_END
 };
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 static u32 OotPspAudio_GetControlFlowArgSize(u8 cmd) {
     u8 highBits = sSeqInstructionArgsTable[cmd - 0xB0];
 
@@ -640,7 +647,7 @@ u16 AudioSeq_GetScriptControlFlowArgument(SeqScriptState* state, u8 cmd) {
  * original name: Common_Com
  */
 s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* state, s32 cmd, s32 cmdArg) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     u8* data;
 #endif
 
@@ -649,7 +656,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             if (state->depth == 0) {
                 return PROCESS_SCRIPT_END;
             }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if ((state->depth > ARRAY_COUNT(state->stack)) ||
                 !OotPspAudio_ValidateSeqPtr(seqPlayer, state->stack[state->depth - 1], 1, "flow-end")) {
                 return PROCESS_SCRIPT_END;
@@ -659,7 +666,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             break;
 
         case ASEQ_OP_DELAY:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "flow-delay")) {
                 return PROCESS_SCRIPT_END;
             }
@@ -670,7 +677,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             return 1;
 
         case ASEQ_OP_CALL:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (state->depth >= ARRAY_COUNT(state->stack)) {
                 return PROCESS_SCRIPT_END;
             }
@@ -687,7 +694,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             break;
 
         case ASEQ_OP_LOOP:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (state->depth >= ARRAY_COUNT(state->stack)) {
                 return PROCESS_SCRIPT_END;
             }
@@ -697,7 +704,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             break;
 
         case ASEQ_OP_LOOPEND:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if ((state->depth == 0) || (state->depth > ARRAY_COUNT(state->stack)) ||
                 !OotPspAudio_ValidateSeqPtr(seqPlayer, state->stack[state->depth - 1], 1, "flow-loopend")) {
                 return PROCESS_SCRIPT_END;
@@ -712,7 +719,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             break;
 
         case ASEQ_OP_BREAK:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (state->depth == 0) {
                 return PROCESS_SCRIPT_END;
             }
@@ -733,7 +740,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             if (cmd == ASEQ_OP_BGEZ && state->value < 0) {
                 break;
             }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             data = OotPspAudio_GetSeqPtr(seqPlayer, (u16)cmdArg, 1, "flow-jump");
             if (data == NULL) {
                 return PROCESS_SCRIPT_END;
@@ -753,7 +760,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             if (cmd == ASEQ_OP_RBLTZ && state->value >= 0) {
                 break;
             }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             data = state->pc + (s8)(cmdArg & 0xFF);
             if (!OotPspAudio_ValidateSeqPtr(seqPlayer, data, 1, "flow-rjump")) {
                 return PROCESS_SCRIPT_END;
@@ -774,7 +781,7 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
 void AudioSeq_InitSequenceChannel(SequenceChannel* channel) {
     s32 i;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(channel)) {
         OotPspAudio_LogBadChannel("init-channel", NULL, -1, channel);
         return;
@@ -815,7 +822,7 @@ void AudioSeq_InitSequenceChannel(SequenceChannel* channel) {
     channel->adsr.envelope = gDefaultEnvelope;
     channel->adsr.decayIndex = 0xF0;
     channel->adsr.sustain = 0;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     channel->adsr.envelopeBigEndian = false;
 #endif
     channel->vibratoRateTarget = 0x800;
@@ -847,7 +854,7 @@ s32 AudioSeq_SeqChannelSetLayer(SequenceChannel* channel, s32 layerIndex) {
     SequenceLayer* layer;
     s32 pad;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSequenceChannel(channel) || (layerIndex < 0) ||
         (layerIndex >= (s32)ARRAY_COUNT(channel->layers))) {
         OotPspAudio_LogBadChannel("set-layer", NULL, layerIndex, channel);
@@ -902,7 +909,7 @@ s32 AudioSeq_SeqChannelSetLayer(SequenceChannel* channel, s32 layerIndex) {
  * original name: Nas_ReleaseNoteTrack
  */
 void AudioSeq_SeqLayerDisable(SequenceLayer* layer) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((layer != NULL) && !OotPspAudio_IsAlignedNativePtr(layer)) {
         OotPspAudio_LogBadChannel("layer-disable", NULL, -1, NULL);
         return;
@@ -932,7 +939,7 @@ void AudioSeq_SeqLayerDisable(SequenceLayer* layer) {
 void AudioSeq_SeqLayerFree(SequenceChannel* channel, s32 layerIndex) {
     SequenceLayer* layer;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSequenceChannel(channel) || (layerIndex < 0) ||
         (layerIndex >= (s32)ARRAY_COUNT(channel->layers))) {
         OotPspAudio_LogBadChannel("layer-free", NULL, layerIndex, channel);
@@ -954,7 +961,7 @@ void AudioSeq_SeqLayerFree(SequenceChannel* channel, s32 layerIndex) {
 void AudioSeq_SequenceChannelDisable(SequenceChannel* channel) {
     s32 i;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSequenceChannel(channel)) {
         OotPspAudio_LogBadChannel("disable", NULL, -1, channel);
         return;
@@ -979,7 +986,7 @@ void AudioSeq_SequencePlayerSetupChannels(SequencePlayer* seqPlayer, u16 channel
 
     for (i = 0; i < SEQ_NUM_CHANNELS; i++) {
         if (channelBits & 1) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             channel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, i, "setup-channel");
             if (channel != NULL) {
                 channel->fontId = seqPlayer->defaultFont;
@@ -1005,7 +1012,7 @@ void AudioSeq_SequencePlayerDisableChannels(SequencePlayer* seqPlayer, u16 chann
     s32 i;
 
     for (i = 0; i < SEQ_NUM_CHANNELS; i++) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         channel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, i, "disable-channel");
         if (channel != NULL) {
             AudioSeq_SequenceChannelDisable(channel);
@@ -1023,14 +1030,14 @@ void AudioSeq_SequencePlayerDisableChannels(SequencePlayer* seqPlayer, u16 chann
  * original name: Nas_OpenSub
  */
 void AudioSeq_SequenceChannelEnable(SequencePlayer* seqPlayer, u8 channelIndex, void* script) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     SequenceChannel* channel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, channelIndex, "enable");
 #else
     SequenceChannel* channel = seqPlayer->channels[channelIndex];
 #endif
     s32 i;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (channel == NULL) {
         return;
     }
@@ -1105,7 +1112,7 @@ void AudioSeq_SequencePlayerDisable(SequencePlayer* seqPlayer) {
  * original name: Nas_AddList
  */
 void AudioSeq_AudioListPushBack(AudioListItem* list, AudioListItem* item) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(item)) {
         OotPspAudio_LogBadList("push-item", list, item);
         return;
@@ -1113,7 +1120,7 @@ void AudioSeq_AudioListPushBack(AudioListItem* list, AudioListItem* item) {
 #endif
 
     if (item->prev == NULL) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!OotPspAudio_PrepareAudioListTail("push", list)) {
             return;
         }
@@ -1133,7 +1140,7 @@ void AudioSeq_AudioListPushBack(AudioListItem* list, AudioListItem* item) {
 void* AudioSeq_AudioListPopBack(AudioListItem* list) {
     AudioListItem* item;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_PrepareAudioListTail("pop", list)) {
         return NULL;
     }
@@ -1206,7 +1213,7 @@ u16 AudioSeq_ScriptReadCompressedU16(SeqScriptState* state) {
 void AudioSeq_SeqLayerProcessScript(SequenceLayer* layer) {
     s32 cmd;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(layer)) {
         OotPspAudio_LogBadChannel("layer-script", NULL, -1, NULL);
         return;
@@ -1217,7 +1224,7 @@ void AudioSeq_SeqLayerProcessScript(SequenceLayer* layer) {
         return;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSequenceChannel(layer->channel) ||
         !OotPspAudio_ValidateSeqPtr(layer->channel->seqPlayer, layer->scriptState.pc, 1, "layer-start")) {
         AudioSeq_SeqLayerDisable(layer);
@@ -1282,7 +1289,7 @@ void AudioSeq_SeqLayerProcessScriptStep1(SequenceLayer* layer) {
 s32 AudioSeq_SeqLayerProcessScriptStep5(SequenceLayer* layer, s32 sameTunedSample) {
     Note* note;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeTunedSample(layer->tunedSample)) {
         OotPspAudio_DropBadSeqSample(layer, -1, layer->semitone);
         return PROCESS_SCRIPT_END;
@@ -1337,7 +1344,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
     u16 velocity;
 
     while (true) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-cmd")) {
             AudioSeq_SeqLayerDisable(layer);
             return PROCESS_SCRIPT_END;
@@ -1352,7 +1359,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
 
         // Control Flow Commands
         if (cmd >= ASEQ_OP_CONTROL_FLOW_FIRST) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (!OotPspAudio_ValidateControlFlowArg(seqPlayer, state, cmd, "layer-flow-arg")) {
                 AudioSeq_SeqLayerDisable(layer);
                 return PROCESS_SCRIPT_END;
@@ -1361,7 +1368,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
             cmdArg16 = AudioSeq_GetScriptControlFlowArgument(state, cmd);
 
             if (AudioSeq_HandleScriptFlowControl(seqPlayer, state, cmd, cmdArg16) == 0) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-flow-target")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1376,7 +1383,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
         switch (cmd) {
             case ASEQ_OP_LAYER_SHORTVEL: // layer_setshortnotevelocity
             case ASEQ_OP_LAYER_NOTEPAN:  // layer_setpan
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-u8")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1392,7 +1399,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
 
             case ASEQ_OP_LAYER_SHORTGATE: // layer_setshortnotegatetime
             case ASEQ_OP_LAYER_TRANSPOSE: // layer_transpose; set transposition in semitones
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-u8")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1418,7 +1425,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                 break;
 
             case ASEQ_OP_LAYER_SHORTDELAY: // layer_setshortnotedefaultdelay
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "layer-shortdelay")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1429,7 +1436,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                 break;
 
             case ASEQ_OP_LAYER_INSTR: // layer_setinstr
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-instr")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1462,7 +1469,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                 break;
 
             case ASEQ_OP_LAYER_PORTAMENTO: // layer_portamento
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 2, "layer-portamento")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1483,7 +1490,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
 
                 // If special, the next param is u8 instead of var
                 if (PORTAMENTO_IS_SPECIAL(layer->portamento)) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-portamento-time")) {
                         AudioSeq_SeqLayerDisable(layer);
                         return PROCESS_SCRIPT_END;
@@ -1493,7 +1500,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                     break;
                 }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "layer-portamento-time")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1508,26 +1515,26 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                 break;
 
             case ASEQ_OP_LAYER_ENV:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 3, "layer-env")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
                 }
 #endif
                 cmdArg16 = AudioSeq_ScriptReadS16(state);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, seqPlayer->seqData + cmdArg16, 1, "layer-env-target")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
                 }
 #endif
                 layer->adsr.envelope = (EnvelopePoint*)(seqPlayer->seqData + cmdArg16);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 layer->adsr.envelopeBigEndian = true;
 #endif
                 FALLTHROUGH;
             case ASEQ_OP_LAYER_RELEASERATE:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if ((cmd == ASEQ_OP_LAYER_RELEASERATE) &&
                     !OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-releaserate")) {
                     AudioSeq_SeqLayerDisable(layer);
@@ -1542,7 +1549,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                 break;
 
             case ASEQ_OP_LAYER_STEREO:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-stereo")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1552,7 +1559,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep2(SequenceLayer* layer) {
                 break;
 
             case ASEQ_OP_LAYER_BENDFINE:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-bendfine")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1630,7 +1637,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep4(SequenceLayer* layer, s32 cmd) {
             tunedSample = &drum->tunedSample;
             layer->adsr.envelope = drum->envelope;
             layer->adsr.decayIndex = drum->adsrDecayIndex;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             layer->adsr.envelopeBigEndian = false;
 #endif
             if (!layer->ignoreDrumPan) {
@@ -1754,7 +1761,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep4(SequenceLayer* layer, s32 cmd) {
             break;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeTunedSample(layer->tunedSample)) {
         OotPspAudio_DropBadSeqSample(layer, instOrWave, semitone);
         return PROCESS_SCRIPT_END;
@@ -1811,7 +1818,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep3(SequenceLayer* layer, s32 cmd) {
     f32 floatDelta;
 
     if (cmd == ASEQ_OP_LAYER_LDELAY) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "layer-ldelay")) {
             AudioSeq_SeqLayerDisable(layer);
             return PROCESS_SCRIPT_END;
@@ -1828,14 +1835,14 @@ s32 AudioSeq_SeqLayerProcessScriptStep3(SequenceLayer* layer, s32 cmd) {
     if (channel->largeNotes == true) {
         switch (cmd & 0xC0) {
             case ASEQ_OP_LAYER_NOTEDVG:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "layer-notedvg-delay")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
                 }
 #endif
                 delay = AudioSeq_ScriptReadCompressedU16(state);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 2, "layer-notedvg-args")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1847,14 +1854,14 @@ s32 AudioSeq_SeqLayerProcessScriptStep3(SequenceLayer* layer, s32 cmd) {
                 break;
 
             case ASEQ_OP_LAYER_NOTEDV:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "layer-notedv-delay")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
                 }
 #endif
                 delay = AudioSeq_ScriptReadCompressedU16(state);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 1, "layer-notedv-velocity")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1867,7 +1874,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep3(SequenceLayer* layer, s32 cmd) {
 
             case ASEQ_OP_LAYER_NOTEVG:
                 delay = layer->lastDelay;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, state->pc, 2, "layer-notevg-args")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1886,7 +1893,7 @@ s32 AudioSeq_SeqLayerProcessScriptStep3(SequenceLayer* layer, s32 cmd) {
     } else {
         switch (cmd & 0xC0) {
             case ASEQ_OP_LAYER_NOTEDVG:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqCompressedU16(seqPlayer, state, "layer-short-notedvg-delay")) {
                     AudioSeq_SeqLayerDisable(layer);
                     return PROCESS_SCRIPT_END;
@@ -1983,7 +1990,7 @@ u8 AudioSeq_GetInstrument(SequenceChannel* channel, u8 instId, Instrument** inst
 
     adsr->envelope = inst->envelope;
     adsr->decayIndex = inst->adsrDecayIndex;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     adsr->envelopeBigEndian = false;
 #endif
     *instOut = inst;
@@ -2039,7 +2046,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
     u8* seqData;
     SequencePlayer* seqPlayer;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSequenceChannel(channel)) {
         OotPspAudio_LogBadChannel("chan-script", NULL, -1, channel);
         return;
@@ -2051,7 +2058,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
     }
 
     seqPlayer = channel->seqPlayer;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(seqPlayer)) {
         OotPspAudio_LogBadChannel("chan-seqplayer", seqPlayer, -1, channel);
         AudioSeq_SequenceChannelDisable(channel);
@@ -2079,13 +2086,13 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
         u8 highBits;
         s32 delay;
         s32 temp2;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         SequenceChannel* targetChannel;
         u8 dynValue;
         s32 ptrOffset;
 #endif
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 1, "chan-cmd")) {
             AudioSeq_SequenceChannelDisable(channel);
             return;
@@ -2098,7 +2105,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
             // read in arguments for the instruction
             for (i = 0; i < lowBits; i++, highBits <<= 1) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, (highBits & 0x80) ? 2 : 1,
                                                 "chan-arg")) {
                     AudioSeq_SequenceChannelDisable(channel);
@@ -2124,7 +2131,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                     }
                     break;
                 }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 1, "chan-flow-target")) {
                     AudioSeq_SequenceChannelDisable(channel);
                     return;
@@ -2150,7 +2157,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
                 case ASEQ_OP_CHAN_DYNTBL:
                     cmdArgU16 = (u16)cmdArgs[0];
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_SetChannelDynTable(seqPlayer, channel, cmdArgU16, "dyntbl")) {
                         channel->stopScript = true;
                         goto exit_loop;
@@ -2162,7 +2169,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
                 case ASEQ_OP_CHAN_DYNTBLLOOKUP:
                     if (AudioSeq_CanIndexWithTR(scriptState->value)) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (!OotPspAudio_ReadDynTableU16(seqPlayer, channel, scriptState->value, "dyntbllookup",
                                                          &cmdArgU16) ||
                             !OotPspAudio_SetChannelDynTable(seqPlayer, channel, cmdArgU16, "dyntbllookup-target")) {
@@ -2258,7 +2265,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 case ASEQ_OP_CHAN_ENV:
                     cmdArgU16 = (u16)cmdArgs[0];
                     channel->adsr.envelope = (EnvelopePoint*)&seqPlayer->seqData[cmdArgU16];
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     channel->adsr.envelopeBigEndian = true;
 #endif
                     break;
@@ -2347,7 +2354,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
                 case ASEQ_OP_CHAN_STOPCHAN:
                     cmd = (u8)cmdArgs[0];
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     targetChannel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, cmd, "chan-stop");
                     if (targetChannel != NULL) {
                         AudioSeq_SequenceChannelDisable(targetChannel);
@@ -2408,7 +2415,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 case ASEQ_OP_CHAN_DYNCALL:
                     if (AudioSeq_CanIndexWithTR(scriptState->value) &&
                         (scriptState->depth < ARRAY_COUNT(scriptState->stack))) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (!OotPspAudio_ReadDynTableU16(seqPlayer, channel, scriptState->value, "dyncall",
                                                          &cmdArgU16)) {
                             channel->stopScript = true;
@@ -2514,7 +2521,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 case ASEQ_OP_CHAN_LDSEQTOPTR:
                     cmdArgU16 = (u16)cmdArgs[0];
                     if (AudioSeq_CanIndexWithTR(scriptState->value)) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         ptrOffset = cmdArgU16 + (scriptState->value * 2);
                         if ((ptrOffset < 0) ||
                             !OotPspAudio_ReadSeqU16(seqPlayer, (u32)ptrOffset, "ldseqtoptr", &channel->unk_22)) {
@@ -2529,7 +2536,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                     break;
 
                 case ASEQ_OP_CHAN_PTRTODYNTBL:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_SetChannelDynTable(seqPlayer, channel, channel->unk_22, "ptrtodyntbl")) {
                         channel->stopScript = true;
                         goto exit_loop;
@@ -2541,7 +2548,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
                 case ASEQ_OP_CHAN_DYNTBLTOPTR:
                     if (AudioSeq_CanIndexWithTR(scriptState->value)) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (!OotPspAudio_ReadDynTableU16(seqPlayer, channel, scriptState->value, "dyntbltoptr",
                                                          &channel->unk_22)) {
                             channel->stopScript = true;
@@ -2555,7 +2562,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
                 case ASEQ_OP_CHAN_DYNTBLV:
                     if (AudioSeq_CanIndexWithTR(scriptState->value)) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (!OotPspAudio_ReadDynTableU8(seqPlayer, channel, scriptState->value, "dyntblv",
                                                         &dynValue)) {
                             channel->stopScript = true;
@@ -2624,14 +2631,14 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                     break;
 
                 case ASEQ_OP_CHAN_LDLAYER:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 2, "ldlayer-arg")) {
                         AudioSeq_SequenceChannelDisable(channel);
                         return;
                     }
 #endif
                     cmdArgU16 = AudioSeq_ScriptReadS16(scriptState);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     data = OotPspAudio_GetSeqPtr(seqPlayer, cmdArgU16, 1, "ldlayer");
                     if (data == NULL) {
                         channel->stopScript = true;
@@ -2653,7 +2660,7 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
 
                 case ASEQ_OP_CHAN_DYNLDLAYER:
                     if (AudioSeq_CanIndexWithTR(scriptState->value)) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (!OotPspAudio_ReadDynTableU16(seqPlayer, channel, scriptState->value, "dynldlayer",
                                                          &cmdArgU16)) {
                             channel->stopScript = true;
@@ -2682,14 +2689,14 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                     break;
 
                 case ASEQ_OP_CHAN_RLDLAYER:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 2, "rldlayer-arg")) {
                         AudioSeq_SequenceChannelDisable(channel);
                         return;
                     }
 #endif
                     temp1 = AudioSeq_ScriptReadS16(scriptState);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     data = &scriptState->pc[temp1];
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, data, 1, "rldlayer")) {
                         channel->stopScript = true;
@@ -2740,14 +2747,14 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 break;
 
             case ASEQ_OP_CHAN_LDCHAN:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 2, "chan-ldchan-arg")) {
                     AudioSeq_SequenceChannelDisable(channel);
                     return;
                 }
 #endif
                 cmdArgU16 = AudioSeq_ScriptReadS16(scriptState);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 data = OotPspAudio_GetSeqPtr(seqPlayer, cmdArgU16, 1, "chan-ldchan");
                 if (data == NULL) {
                     channel->stopScript = true;
@@ -2760,14 +2767,14 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 break;
 
             case ASEQ_OP_CHAN_STCIO:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 1, "chan-stcio-arg")) {
                     AudioSeq_SequenceChannelDisable(channel);
                     return;
                 }
 #endif
                 cmd = AudioSeq_ScriptReadU8(scriptState);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 targetChannel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, lowBits, "chan-stcio");
                 if ((targetChannel != NULL) && (cmd < ARRAY_COUNT(targetChannel->seqScriptIO))) {
                     targetChannel->seqScriptIO[cmd] = scriptState->value;
@@ -2778,14 +2785,14 @@ void AudioSeq_SequenceChannelProcessScript(SequenceChannel* channel) {
                 break;
 
             case ASEQ_OP_CHAN_LDCIO:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, scriptState->pc, 1, "chan-ldcio-arg")) {
                     AudioSeq_SequenceChannelDisable(channel);
                     return;
                 }
 #endif
                 cmd = AudioSeq_ScriptReadU8(scriptState);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 targetChannel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, lowBits, "chan-ldcio");
                 if ((targetChannel != NULL) && (cmd < ARRAY_COUNT(targetChannel->seqScriptIO))) {
                     scriptState->value = targetChannel->seqScriptIO[cmd];
@@ -2824,12 +2831,12 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
     s32 pad;
     s32 dummy;
     s32 delay;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     SequenceChannel* targetChannel;
     s32 dynOffset;
 #endif
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(seqPlayer)) {
         OotPspAudio_LogBadChannel("seq-script", seqPlayer, -1, NULL);
         return;
@@ -2876,7 +2883,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
         seqPlayer->recalculateVolume = true;
 
         while (true) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (!OotPspAudio_ValidateSeqPtr(seqPlayer, seqScript->pc, 1, "seq-cmd")) {
                 AudioSeq_SequencePlayerDisable(seqPlayer);
                 return;
@@ -2886,7 +2893,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
 
             // 0xF2 and above are "flow control" commands, including termination.
             if (cmd >= ASEQ_OP_CONTROL_FLOW_FIRST) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateControlFlowArg(seqPlayer, seqScript, cmd, "seq-flow-arg")) {
                     AudioSeq_SequencePlayerDisable(seqPlayer);
                     return;
@@ -2903,7 +2910,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                     }
                     break;
                 }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 if (!OotPspAudio_ValidateSeqPtr(seqPlayer, seqScript->pc, 1, "seq-flow-target")) {
                     AudioSeq_SequencePlayerDisable(seqPlayer);
                     return;
@@ -3026,7 +3033,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                     case ASEQ_OP_SEQ_LDSHORTGATEARR:
                     case ASEQ_OP_SEQ_LDSHORTVELARR:
                         temp = AudioSeq_ScriptReadS16(seqScript);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         data3 = OotPspAudio_GetSeqPtr(seqPlayer, temp, 16, "seq-shorttbl");
                         if (data3 == NULL) {
                             AudioSeq_SequencePlayerDisable(seqPlayer);
@@ -3056,7 +3063,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                         break;
 
                     case ASEQ_OP_SEQ_DYNCALL:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (!OotPspAudio_ValidateSeqPtr(seqPlayer, seqScript->pc, 2, "seq-dyncall-arg")) {
                             AudioSeq_SequencePlayerDisable(seqPlayer);
                             return;
@@ -3065,7 +3072,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                         temp = AudioSeq_ScriptReadS16(seqScript);
                         if (AudioSeq_CanIndexWithTR(seqScript->value) &&
                             (seqScript->depth < ARRAY_COUNT(seqScript->stack))) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                             dynOffset = temp + (seqScript->value << 1);
                             if ((dynOffset < 0) ||
                                 !OotPspAudio_ReadSeqU16(seqPlayer, (u32)dynOffset, "seq-dyncall", &temp)) {
@@ -3106,7 +3113,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                     case ASEQ_OP_SEQ_STSEQ:
                         cmd = AudioSeq_ScriptReadU8(seqScript);
                         temp = AudioSeq_ScriptReadS16(seqScript);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         data2 = OotPspAudio_GetSeqPtr(seqPlayer, temp, 1, "seq-stseq");
                         if (data2 == NULL) {
                             AudioSeq_SequencePlayerDisable(seqPlayer);
@@ -3150,7 +3157,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
 
             switch (cmd & 0xF0) {
                 case ASEQ_OP_SEQ_TESTCHAN:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     targetChannel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, cmdLowBits, "seq-testchan");
                     seqScript->value = (targetChannel != NULL) ? (targetChannel->enabled ^ 1) : 1;
 #else
@@ -3174,7 +3181,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                     break;
 
                 case ASEQ_OP_SEQ_STOPCHAN:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     targetChannel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, cmdLowBits, "seq-stopchan");
                     if (targetChannel != NULL) {
                         AudioSeq_SequenceChannelDisable(targetChannel);
@@ -3185,14 +3192,14 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                     break;
 
                 case ASEQ_OP_SEQ_LDCHAN:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, seqScript->pc, 2, "seq-ldchan-arg")) {
                         AudioSeq_SequencePlayerDisable(seqPlayer);
                         return;
                     }
 #endif
                     temp = AudioSeq_ScriptReadS16(seqScript);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     data = OotPspAudio_GetSeqPtr(seqPlayer, temp, 1, "seq-ldchan");
                     if (data == NULL) {
                         AudioSeq_SequencePlayerDisable(seqPlayer);
@@ -3205,14 +3212,14 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                     break;
 
                 case ASEQ_OP_SEQ_RLDCHAN:
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, seqScript->pc, 2, "seq-rldchan-arg")) {
                         AudioSeq_SequencePlayerDisable(seqPlayer);
                         return;
                     }
 #endif
                     tempS = AudioSeq_ScriptReadS16(seqScript);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     data = &seqScript->pc[tempS];
                     if (!OotPspAudio_ValidateSeqPtr(seqPlayer, data, 1, "seq-rldchan")) {
                         AudioSeq_SequencePlayerDisable(seqPlayer);
@@ -3227,7 +3234,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
                 case ASEQ_OP_SEQ_LDSEQ:
                     cmd = AudioSeq_ScriptReadU8(seqScript);
                     temp = AudioSeq_ScriptReadS16(seqScript);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     data2 = OotPspAudio_GetSeqPtr(seqPlayer, temp, 1, "seq-ldseq-ret");
                     if (data2 == NULL) {
                         AudioSeq_SequencePlayerDisable(seqPlayer);
@@ -3250,7 +3257,7 @@ void AudioSeq_SequencePlayerProcessSequence(SequencePlayer* seqPlayer) {
     }
 
     for (i = 0; i < SEQ_NUM_CHANNELS; i++) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         targetChannel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, i, "seq-process-channel");
         if ((targetChannel != NULL) && targetChannel->enabled) {
             AudioSeq_SequenceChannelProcessScript(targetChannel);
@@ -3299,7 +3306,7 @@ void AudioSeq_SkipForwardSequence(SequencePlayer* seqPlayer) {
  */
 void AudioSeq_ResetSequencePlayer(SequencePlayer* seqPlayer) {
     s32 i;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     SequenceChannel* channel;
 
     if (!OotPspAudio_IsAlignedNativePtr(seqPlayer)) {
@@ -3328,7 +3335,7 @@ void AudioSeq_ResetSequencePlayer(SequencePlayer* seqPlayer) {
     seqPlayer->muteVolumeScale = 0.5f;
 
     for (i = 0; i < SEQ_NUM_CHANNELS; i++) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         channel = OotPspAudio_GetSafeSequenceChannel(seqPlayer, i, "reset-channel");
         if (channel != NULL) {
             AudioSeq_InitSequenceChannel(channel);
@@ -3348,7 +3355,7 @@ void AudioSeq_InitSequencePlayerChannels(s32 playerIdx) {
     s32 i;
     s32 j;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((playerIdx < 0) || (playerIdx >= (s32)ARRAY_COUNT(sOotPspAudioSequenceChannels))) {
         return;
     }
@@ -3356,7 +3363,7 @@ void AudioSeq_InitSequencePlayerChannels(s32 playerIdx) {
 
     seqPlayer = &gAudioCtx.seqPlayers[playerIdx];
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     for (i = 0; i < SEQ_NUM_CHANNELS; i++) {
         channel = &sOotPspAudioSequenceChannels[playerIdx][i];
         memset(channel, 0, sizeof(*channel));

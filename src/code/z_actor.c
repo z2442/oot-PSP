@@ -13,7 +13,7 @@
 #include "sfx.h"
 #include "sys_math.h"
 #include "sys_matrix.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
 #endif
 #include "terminal.h"
@@ -972,7 +972,7 @@ void Actor_Destroy(Actor* actor, PlayState* play) {
     ActorOverlay* overlayEntry;
     char* name;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_ForgetIdentity(actor);
 #endif
     if (actor->destroy != NULL) {
@@ -2613,7 +2613,7 @@ void Actor_Draw(PlayState* play, Actor* actor) {
     ObjectEntry* slots;
 #endif
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_SetIdentity(actor);
 #endif
     Fault_AddClient(&faultClient, Actor_FaultPrint, actor, "Actor_draw");
@@ -2684,7 +2684,7 @@ void Actor_Draw(PlayState* play, Actor* actor) {
     CLOSE_DISPS(play->state.gfxCtx, "../z_actor.c", 6119);
 
     Fault_RemoveClient(&faultClient);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_SetIdentity(NULL);
 #endif
 }
@@ -3219,7 +3219,7 @@ Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 pos
 
     OotPsp_ActorSpawnLog("request", actorId, params, -1, NULL, NULL);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((actorId < 0) || (actorId >= ACTOR_ID_MAX)) {
         osSyncPrintf("oot-psp actor spawn invalid id=%d pos=(%.1f %.1f %.1f) params=%04x\n", actorId, posX, posY,
                      posZ, (u16)params);
@@ -3297,7 +3297,7 @@ Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 pos
                                          : NULL);
     }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if (profile == NULL) {
         osSyncPrintf("oot-psp actor missing profile id=%d pos=(%.1f %.1f %.1f) params=%04x\n", actorId, posX, posY,
                      posZ, (u16)params);
@@ -3368,7 +3368,7 @@ Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 pos
     Actor_AddToCategory(actorCtx, actor, profile->category);
 
     temp = gSegments[6];
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((actor->objectSlot >= 0) && (actor->objectSlot < play->objectCtx.numEntries) &&
         (play->objectCtx.slots[actor->objectSlot].segment != NULL)) {
         Actor_SetObjectDependency(play, actor);

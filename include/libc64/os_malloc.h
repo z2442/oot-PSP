@@ -32,6 +32,9 @@ typedef struct ArenaNode {
     /* 0x1C */ Arena* arena;
     /* 0x20 */ OSTime time;
     /* 0x28 */ u8 unk_28[0x30-0x28]; // probably padding
+#elif PLATFORM_PC
+    // Keep allocations 16-byte aligned with 64-bit next/prev pointers.
+    u8 pcPad[8];
 #endif
 } ArenaNode; // size = 0x30 (N64 and GC debug), size = 0x10 (GC retail)
 

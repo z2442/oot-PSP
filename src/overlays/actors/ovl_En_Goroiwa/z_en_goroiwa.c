@@ -102,7 +102,7 @@ static CollisionCheckInfoInit sColChkInfoInit = { 0, 12, 60, MASS_HEAVY };
 
 static f32 sSpeeds[] = { 10.0f, 9.2f };
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static void EnGoroiwa_NormalizePathPoints(Path* path) {
     u32 points = (u32)(uintptr_t)path->points;
     u32 swapped = ((points & 0x000000FFU) << 24) | ((points & 0x0000FF00U) << 8) |
@@ -593,7 +593,7 @@ void EnGoroiwa_Init(Actor* thisx, PlayState* play) {
         Actor_Kill(&this->actor);
         return;
     }
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     EnGoroiwa_NormalizePathPoints(&play->pathList[pathIdx]);
 #endif
     if (play->pathList[pathIdx].count < 2) {

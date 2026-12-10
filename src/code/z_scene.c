@@ -19,7 +19,7 @@
 SceneCmdHandlerFunc sSceneCmdHandlers[SCENE_CMD_ID_MAX];
 RomFile sNaviQuestHintFiles[];
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 extern u8 gOverworldNaviQuestHints[];
 extern u8 gDungeonNaviQuestHints[];
 void OotPsp_ResolveRoomList(RomFile* roomFiles, s32 count);
@@ -44,7 +44,7 @@ s32 Object_SpawnPersistent(ObjectContext* objectCtx, s16 objectId) {
     objectCtx->slots[objectCtx->numEntries].id = objectId;
     size = gObjectTable[objectId].vromEnd - gObjectTable[objectId].vromStart;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((gObjectTable[objectId].vromStart != 0) && (gObjectTable[objectId].vromEnd == 0)) {
         objectCtx->slots[objectCtx->numEntries].segment = (void*)gObjectTable[objectId].vromStart;
         if (objectCtx->numEntries < (ARRAY_COUNT(objectCtx->slots) - 1)) {
@@ -112,6 +112,11 @@ void Object_InitContext(PlayState* play, ObjectContext* objectCtx) {
     } else {
         spaceSize = 1000 * 1024 - OBJECT_SPACE_ADJUSTMENT;
     }
+
+#if PLATFORM_PC
+    // 64-bit objects are larger (pointers, 16-byte Gfx); keep the same headroom.
+    spaceSize += spaceSize / 2;
+#endif
 
     objectCtx->numEntries = objectCtx->numPersistentEntries = 0;
     objectCtx->mainKeepSlot = objectCtx->subKeepSlot = 0;
@@ -198,7 +203,7 @@ void* func_800982FC(ObjectContext* objectCtx, s32 slot, s16 objectId) {
     u32 size;
     void* nextPtr;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((objectFile->vromStart != 0) && (objectFile->vromEnd == 0)) {
         entry->id = objectId;
         entry->segment = (void*)objectFile->vromStart;
@@ -224,7 +229,7 @@ void* func_800982FC(ObjectContext* objectCtx, s32 slot, s16 objectId) {
 }
 
 s32 Scene_ExecuteCommands(PlayState* play, SceneCmd* sceneCmd) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     s32 prevStopSceneCommands = sStopSceneCommandsAfterAlternateHeader;
 
     sStopSceneCommandsAfterAlternateHeader = 0;
@@ -242,7 +247,7 @@ s32 Scene_ExecuteCommands(PlayState* play, SceneCmd* sceneCmd) {
 
         if (cmdCode < ARRAY_COUNT(sSceneCmdHandlers)) {
             sSceneCmdHandlers[cmdCode](play, sceneCmd);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             if (sStopSceneCommandsAfterAlternateHeader) {
                 break;
             }
@@ -256,7 +261,7 @@ s32 Scene_ExecuteCommands(PlayState* play, SceneCmd* sceneCmd) {
         sceneCmd++;
     }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     sStopSceneCommandsAfterAlternateHeader = prevStopSceneCommands;
 #endif
 
@@ -300,7 +305,7 @@ BAD_RETURN(s32) Scene_CommandCollisionHeader(PlayState* play, SceneCmd* cmd) {
 BAD_RETURN(s32) Scene_CommandRoomList(PlayState* play, SceneCmd* cmd) {
     play->roomList.count = cmd->roomList.length;
     play->roomList.romFiles = SEGMENTED_TO_VIRTUAL(cmd->roomList.data);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPsp_ResolveRoomList(play->roomList.romFiles, play->roomList.count);
 #endif
 }
@@ -510,7 +515,7 @@ BAD_RETURN(s32) Scene_CommandAlternateHeaderList(PlayState* play, SceneCmd* cmd)
 
         if (altHeader != NULL) {
             Scene_ExecuteCommands(play, SEGMENTED_TO_VIRTUAL(altHeader));
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             sStopSceneCommandsAfterAlternateHeader = true;
 #else
             (cmd + 1)->base.code = SCENE_CMD_ID_END;
@@ -528,7 +533,7 @@ BAD_RETURN(s32) Scene_CommandAlternateHeaderList(PlayState* play, SceneCmd* cmd)
 
                 if (altHeader != NULL) {
                     Scene_ExecuteCommands(play, SEGMENTED_TO_VIRTUAL(altHeader));
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                     sStopSceneCommandsAfterAlternateHeader = true;
 #else
                     (cmd + 1)->base.code = SCENE_CMD_ID_END;
@@ -614,7 +619,7 @@ SceneCmdHandlerFunc sSceneCmdHandlers[SCENE_CMD_ID_MAX] = {
 };
 
 RomFile sNaviQuestHintFiles[] = {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     { (uintptr_t)gOverworldNaviQuestHints, 0 },
     { (uintptr_t)gDungeonNaviQuestHints, 0 },
 #else

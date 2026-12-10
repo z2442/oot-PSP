@@ -23,7 +23,7 @@
 #include "play_state.h"
 #include "player.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_asset_loader.h"
 #endif
 
@@ -154,7 +154,7 @@ s16 sMessageHasSetSfx = false;
 
 u16 sOcarinaSongBitFlags = 0; // ocarina bit flags
 
-#if !PLATFORM_PSP
+#if !PLATFORM_PSP && !PLATFORM_PC
 
 #if OOT_NTSC
 
@@ -484,7 +484,7 @@ void Message_GrowTextbox(MessageContext* msgCtx) {
     R_TEXTBOX_X = R_TEXTBOX_WIDTH_TARGET - (R_TEXTBOX_WIDTH / 2) + R_TEXTBOX_X_TARGET;
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static void Message_FindMessagePsp(Font* font, const OotPspMessageEntry* entries, size_t count,
                                    uintptr_t segmentRomStart, u16 textId) {
     const OotPspMessageEntry* entry = OotPsp_FindMessageEntry(entries, count, textId);
@@ -519,7 +519,7 @@ static void Message_SwapWideMessageBufferPsp(u16* buffer, s32 count) {
 #if OOT_NTSC
 
 void Message_FindMessageJPN(PlayState* play, u16 textId) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Message_FindMessagePsp(&play->msgCtx.font, gOotPspJpnMessageEntries, gOotPspJpnMessageEntriesCount,
                            (uintptr_t)_jpn_message_data_staticSegmentRomStart, textId);
 #else
@@ -561,7 +561,7 @@ void Message_FindMessageJPN(PlayState* play, u16 textId) {
 }
 
 void Message_FindMessageNES(PlayState* play, u16 textId) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Message_FindMessagePsp(&play->msgCtx.font, gOotPspNesMessageEntries, gOotPspNesMessageEntriesCount,
                            (uintptr_t)_nes_message_data_staticSegmentRomStart, textId);
 #else
@@ -603,7 +603,7 @@ void Message_FindMessageNES(PlayState* play, u16 textId) {
 #else
 
 void Message_FindMessagePAL(PlayState* play, u16 textId) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Font* font = &play->msgCtx.font;
 
     if (gSaveContext.language == LANGUAGE_ENG) {
@@ -688,7 +688,7 @@ void Message_FindMessagePAL(PlayState* play, u16 textId) {
 #endif
 
 void Message_FindCreditsMessage(PlayState* play, u16 textId) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Message_FindMessagePsp(&play->msgCtx.font, gOotPspStaffMessageEntries, gOotPspStaffMessageEntriesCount,
                            (uintptr_t)_staff_message_data_staticSegmentRomStart, textId);
 #else
@@ -2708,7 +2708,7 @@ void Message_OpenText(PlayState* play, u16 textId) {
             DMA_REQUEST_SYNC(MSG_BUF, (uintptr_t)_jpn_message_data_staticSegmentRomStart + font->msgOffset,
                              font->msgLength, "../z_message_PAL.c", UNK_LINE);
 #endif
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             Message_SwapWideMessageBufferPsp(MSG_BUF_WIDE, font->msgLength / 2);
 #endif
         } else {
@@ -3231,7 +3231,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
             case MSGMODE_OCARINA_PLAYING:
                 msgCtx->ocarinaStaff = AudioOcarina_GetPlayingStaff();
                 if (msgCtx->ocarinaStaff->pos) {
-#if DEBUG_FEATURES && !PLATFORM_PSP
+#if DEBUG_FEATURES && !(PLATFORM_PSP || PLATFORM_PC)
                     PRINTF("locate=%d  onpu_pt=%d\n", msgCtx->ocarinaStaff->pos, sOcarinaButtonIndexBufPos);
 #endif
 #if OOT_VERSION >= PAL_1_0
@@ -3311,7 +3311,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                     msgCtx->stateTimer = 10;
                     msgCtx->msgMode = MSGMODE_OCARINA_FAIL;
                 } else if (CHECK_BTN_ALL(input->press.button, BTN_B)
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                            || ((msgCtx->ocarinaAction == OCARINA_ACTION_FREE_PLAY ||
                                 msgCtx->ocarinaAction >= OCARINA_ACTION_CHECK_SARIA) &&
                                CHECK_BTN_ALL(input->cur.button, BTN_B))
@@ -4517,7 +4517,7 @@ void Message_Update(PlayState* play) {
 }
 
 void Message_SetTables(void) {
-#if !PLATFORM_PSP
+#if !PLATFORM_PSP && !PLATFORM_PC
 #if OOT_NTSC
     sJpnMessageEntryTablePtr = sJpnMessageEntryTable;
     sNesMessageEntryTablePtr = sNesMessageEntryTable;

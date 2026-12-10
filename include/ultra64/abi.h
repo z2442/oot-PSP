@@ -184,9 +184,19 @@ typedef struct Asetloop {
  * Generic Acmd Packet
  */
 
+#if defined(TARGET_PC)
+/* 64-bit PC: the second word is pointer-sized so address operands hold host
+ * pointers. Elsewhere it stays the 32-bit RSP command word. */
+#include "stdint.h"
+typedef uintptr_t AcmdWordValue;
+#else
+typedef u32 AcmdWordValue;
+#endif
+#define A_PTR_WORD(x) (AcmdWordValue)(x)
+
 typedef struct Awords {
     u32 w0;
-    u32 w1;
+    AcmdWordValue w1;
 } Awords;
 
 typedef union Acmd {
@@ -248,7 +258,7 @@ typedef short ENVMIX_STATE[40];
         Acmd *_a = (Acmd *)pkt;                                     \
                                                                     \
         _a->words.w0 = _SHIFTL(A_ADPCM, 24, 8) | _SHIFTL(f, 16, 8); \
-        _a->words.w1 = (u32)(s);                                    \
+        _a->words.w1 = A_PTR_WORD(s);                                    \
 }
 
 #define aPoleFilter(pkt, f, g, s)                                     \
@@ -257,7 +267,7 @@ typedef short ENVMIX_STATE[40];
                                                                       \
         _a->words.w0 = (_SHIFTL(A_POLEF, 24, 8) | _SHIFTL(f, 16, 8) | \
                         _SHIFTL(g, 0, 16));                           \
-        _a->words.w1 = (u32)(s);                                      \
+        _a->words.w1 = A_PTR_WORD(s);                                      \
 }
 
 #define aHiLoGain(pkt, gain, count, dmem, a4)                          \
@@ -291,7 +301,7 @@ typedef short ENVMIX_STATE[40];
         Acmd *_a = (Acmd *)pkt;                                      \
                                                                      \
         _a->words.w0 = _SHIFTL(A_S8DEC, 24, 8) | _SHIFTL(a1, 16, 8); \
-        _a->words.w1 = (u32)(a2);                                    \
+        _a->words.w1 = A_PTR_WORD(a2);                                    \
 }
 
 /*
@@ -368,7 +378,7 @@ typedef short ENVMIX_STATE[40];
                                                                     \
         _a->words.w0 = (_SHIFTL(A_PAN, 24, 8) | _SHIFTL(f, 16, 8) | \
                         _SHIFTL(d, 0, 16));                         \
-        _a->words.w1 = (u32)(s);                                    \
+        _a->words.w1 = A_PTR_WORD(s);                                    \
 }
 
 #define aResample(pkt, f, p, s)                                 \
@@ -377,7 +387,7 @@ typedef short ENVMIX_STATE[40];
                                                                 \
         _a->words.w0 = (_SHIFTL(A_RESAMPLE, 24, 8) |            \
                         _SHIFTL(f, 16, 8) | _SHIFTL(p, 0, 16)); \
-        _a->words.w1 = (u32)(s);                                \
+        _a->words.w1 = A_PTR_WORD(s);                                \
 }
 
 /*
@@ -436,7 +446,7 @@ typedef short ENVMIX_STATE[40];
         Acmd *_a = (Acmd *)pkt;                   \
                                                   \
         _a->words.w0 = _SHIFTL(A_SETLOOP, 24, 8); \
-        _a->words.w1 = (u32)(a);                  \
+        _a->words.w1 = A_PTR_WORD(a);                  \
 }
 
 #define aDMEMMove(pkt, i, o, c)                                        \
@@ -452,7 +462,7 @@ typedef short ENVMIX_STATE[40];
         Acmd *_a = (Acmd *)pkt;                                         \
                                                                         \
         _a->words.w0 = _SHIFTL(A_LOADADPCM, 24, 8) | _SHIFTL(c, 0, 24); \
-        _a->words.w1 = (u32)d;                                          \
+        _a->words.w1 = A_PTR_WORD(d);                                           \
 }
 
 #define aEnvSetup1(pkt, a, b, c, d)                             \
@@ -479,7 +489,7 @@ typedef short ENVMIX_STATE[40];
                                                                         \
         _a->words.w0 = (_SHIFTL(A_FILTER, 24, 8) | _SHIFTL(f, 16, 8) |  \
                         _SHIFTL(countOrBuf, 0, 16));                    \
-        _a->words.w1 = (u32)(addr);                                     \
+        _a->words.w1 = A_PTR_WORD(addr);                                     \
 }
 
 /*

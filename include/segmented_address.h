@@ -6,7 +6,7 @@
 
 extern uintptr_t gSegments[NUM_SEGMENTS];
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 void* SegmentedToVirtualCompat(uintptr_t addr);
 void* SegmentedToVirtualExplicit(uintptr_t addr);
 #define SEGMENTED_TO_VIRTUAL(addr) SegmentedToVirtualCompat((uintptr_t)(addr))

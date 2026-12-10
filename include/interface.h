@@ -274,7 +274,7 @@ void Interface_Update(struct PlayState* play);
 void Interface_Destroy(struct PlayState* play);
 void Interface_Init(struct PlayState* play);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 extern void* gAmmoDigitTextures[10];
 void* Interface_GetCounterDigitTexture(s16 digit);
 #endif

@@ -554,7 +554,7 @@ void SkinMatrix_Vec3sToVec3f(Vec3s* src, Vec3f* dest) {
 }
 
 void SkinMatrix_MtxFToMtx(MtxF* src, Mtx* dest) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     guMtxF2L(src->mf, dest);
 #else
     s32 temp;

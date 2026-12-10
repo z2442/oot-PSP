@@ -472,6 +472,10 @@ s32 JpegPsp_WasDecoded(void* data) {
 }
 #endif
 
+#if defined(TARGET_PC)
+s32 OotPc_JpegDecode(void* data, void* zbuffer);
+#endif
+
 s32 Jpeg_Decode(void* data, void* zbuffer, void* work, u32 workSize) {
 #if defined(TARGET_PSP)
     (void)work;
@@ -480,6 +484,13 @@ s32 Jpeg_Decode(void* data, void* zbuffer, void* work, u32 workSize) {
     /* The decoder overwrites a background an in-flight frame may draw. */
     OotPspRenderer_WaitIdle();
     return JpegPsp_Decode(data, zbuffer);
+#elif defined(TARGET_PC)
+    (void)work;
+    (void)workSize;
+
+    /* Same contract as the PSP decoder: RGBA16 in N64 order into zbuffer,
+     * which may alias data. */
+    return OotPc_JpegDecode(data, zbuffer);
 #else
     s32 y;
     s32 x;

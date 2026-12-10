@@ -67,6 +67,11 @@ static inline int OotPsp_IsRuntimeByteRange(const void* ptr, size_t size) {
 
     return OotPsp_IsRuntimeByteRangeSlow(start, end);
 }
+#elif defined(TARGET_PC)
+/* PC equivalents (oot_pc_memory.c): the system heap and the mutable game
+ * storage that the PSP keeps in .bss or on thread stacks. */
+int OotPsp_IsSystemHeapRange(const void* ptr, size_t size);
+int OotPsp_IsRuntimeByteRange(const void* ptr, size_t size);
 #endif
 
 #endif

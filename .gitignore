@@ -31,3 +31,6 @@ graphs/
 # - or edit `.git/info/exclude`
 docs/psp_port.md
 .gitignore
+
+# PC port dependencies (tools/pc/fetch_deps.sh)
+tools/pc/deps/

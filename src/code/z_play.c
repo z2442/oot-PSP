@@ -25,7 +25,7 @@
 #include "sfx.h"
 #include "sys_math3d.h"
 #include "sys_matrix.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
 #endif
 #include "terminal.h"
@@ -49,7 +49,7 @@
 #include "player.h"
 #include "save.h"
 #include "vis.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_gfx_ext.h"
 #include "oot_psp_performance.h"
 #include "oot_psp_renderer.h"
@@ -266,7 +266,7 @@ void Play_Destroy(GameState* thisx) {
     PlayState* this = (PlayState*)thisx;
     Player* player = GET_PLAYER(this);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_Reset();
     OotPspRenderer_SetJpegBackgroundResolution(false, 0, 0);
 #endif
@@ -346,7 +346,12 @@ void Play_Init(GameState* thisx) {
     SystemArena_Display();
 #endif
 
+#if PLATFORM_PC
+    // 64-bit: larger objects, rooms, actors and pointers (see Object_InitContext).
+    GameState_Realloc(&this->state, 0x1D4790 * 2);
+#else
     GameState_Realloc(&this->state, 0x1D4790);
+#endif
     OOT_PSP_PLAY_INIT_LOG("after_realloc");
 
 #if PLATFORM_N64
@@ -1279,7 +1284,7 @@ void Play_DrawOverlayElements(PlayState* this) {
     }
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static f32 Play_GetPspPerspectiveNear(PlayState* play) {
     Camera* camera = GET_ACTIVE_CAM(play);
     f32 near = play->view.zNear;
@@ -1333,7 +1338,7 @@ void Play_Draw(PlayState* this) {
     }
 #endif
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_SetContext(this->sceneId, this->roomCtx.curRoom.num,
         this->activeCamId | ((u16)GET_ACTIVE_CAM(this)->setting << 4) | ((u16)GET_ACTIVE_CAM(this)->mode << 12));
     OotPspFrameInterpolation_SetWorldScope(this->pauseCtx.state == 0 && this->transitionMode == TRANS_MODE_OFF);
@@ -1366,7 +1371,7 @@ void Play_Draw(PlayState* this) {
         POLY_OPA_DISP = Play_SetFog(this, POLY_OPA_DISP);
         POLY_XLU_DISP = Play_SetFog(this, POLY_XLU_DISP);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         {
             f32 savedNear = this->view.zNear;
             OotPspFogProjection* fogProjection = NULL;
@@ -1463,7 +1468,7 @@ void Play_Draw(PlayState* this) {
             R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_OFF;
         }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         if (R_PAUSE_BG_PRERENDER_STATE == PAUSE_BG_PRERENDER_READY) {
             goto Play_Draw_DrawOverlayElements;
         }
@@ -1618,7 +1623,7 @@ void Play_Draw(PlayState* this) {
         }
 
     Play_Draw_DrawOverlayElements:
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         OotPspFrameInterpolation_SetWorldScope(0);
 #endif
         if (!DEBUG_FEATURES || (R_HREG_MODE != HREG_MODE_PLAY) || R_PLAY_DRAW_OVERLAY_ELEMENTS) {
@@ -1627,7 +1632,7 @@ void Play_Draw(PlayState* this) {
     }
 
 Play_Draw_skip:
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_SetWorldScope(0);
 #endif
 
@@ -1750,7 +1755,7 @@ f32 func_800BFCB8(PlayState* this, MtxF* mf, Vec3f* pos) {
 }
 
 static u32 Play_GetRomFileSize(RomFile* file) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((file->vromStart != 0) && (file->vromEnd == 0)) {
         return 0;
     }
@@ -1763,7 +1768,7 @@ void* Play_LoadFile(PlayState* this, RomFile* file) {
     u32 size;
     void* allocp;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((file->vromStart != 0) && (file->vromEnd == 0)) {
         return (void*)file->vromStart;
     }

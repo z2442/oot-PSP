@@ -24,7 +24,7 @@
 #include "play_state.h"
 #include "player.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_gfx_ext.h"
 #endif
 
@@ -35,7 +35,7 @@
 #pragma increment_block_number "gc-jp:128 gc-jp-ce:128 gc-jp-mq:128 gc-us:128 gc-us-mq:128 ntsc-1.0:128 ntsc-1.1:128" \
                                "ntsc-1.2:128"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static void* sCounterDigitTextures[] = {
     gCounterDigit0Tex,
     gCounterDigit1Tex,
@@ -54,7 +54,7 @@ static void* sCounterDigitTextures[] = {
 #define COUNTER_DIGIT_TEXTURE(digit) ((u8*)gCounterDigit0Tex + (8 * 16 * (digit)))
 #endif
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 void* gAmmoDigitTextures[] = {
     gAmmoDigit0Tex,
     gAmmoDigit1Tex,
@@ -1246,7 +1246,7 @@ Gfx* Gfx_TextureI8(Gfx* displayListHead, void* texture, s16 textureWidth, s16 te
     return displayListHead;
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static u8 sPspCounterDigitTextures[ARRAY_COUNT(sCounterDigitTextures)]
                                     [gCounterDigit0Tex_WIDTH * gCounterDigit0Tex_HEIGHT * 2]
     __attribute__((aligned(8)));
@@ -2788,7 +2788,7 @@ void Magic_DrawMeter(PlayState* play) {
         OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterEndTex, 8, 16, R_MAGIC_METER_X, magicMeterY, 8, 16,
                                       1 << 10, 1 << 10);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         {
             s16 midX = R_MAGIC_METER_X + 8;
             s16 remainingWidth = gSaveContext.magicCapacity;
@@ -2917,7 +2917,7 @@ void Interface_DrawActionLabel(GraphicsContext* gfxCtx, void* texture) {
 
 void Interface_DrawItemButtons(PlayState* play) {
     static void* cUpLabelTextures[] = LANGUAGE_ARRAY(gNaviCUpJPNTex, gNaviCUpENGTex, gNaviCUpENGTex, gNaviCUpENGTex);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     static void* emptyCButtonTextures[] = {
         NULL,
         gEmptyCLeftArrowTex,
@@ -2954,7 +2954,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     gDPPipeSync(OVERLAY_DISP++);
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, R_C_BTN_COLOR(0), R_C_BTN_COLOR(1), R_C_BTN_COLOR(2),
                     interfaceCtx->cLeftAlpha);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OVERLAY_DISP =
         Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, 32, 32, R_ITEM_BTN_X(1), R_ITEM_BTN_Y(1),
                        R_ITEM_BTN_WIDTH(1), R_ITEM_BTN_WIDTH(1), R_ITEM_BTN_DD(1) << 1, R_ITEM_BTN_DD(1) << 1);
@@ -2967,7 +2967,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     // C-Down Button Color & Texture
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, R_C_BTN_COLOR(0), R_C_BTN_COLOR(1), R_C_BTN_COLOR(2),
                     interfaceCtx->cDownAlpha);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OVERLAY_DISP =
         Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, 32, 32, R_ITEM_BTN_X(2), R_ITEM_BTN_Y(2),
                        R_ITEM_BTN_WIDTH(2), R_ITEM_BTN_WIDTH(2), R_ITEM_BTN_DD(2) << 1, R_ITEM_BTN_DD(2) << 1);
@@ -2980,7 +2980,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     // C-Right Button Color & Texture
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, R_C_BTN_COLOR(0), R_C_BTN_COLOR(1), R_C_BTN_COLOR(2),
                     interfaceCtx->cRightAlpha);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OVERLAY_DISP =
         Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, 32, 32, R_ITEM_BTN_X(3), R_ITEM_BTN_Y(3),
                        R_ITEM_BTN_WIDTH(3), R_ITEM_BTN_WIDTH(3), R_ITEM_BTN_DD(3) << 1, R_ITEM_BTN_DD(3) << 1);
@@ -2992,7 +2992,7 @@ void Interface_DrawItemButtons(PlayState* play) {
 
     if (!IS_PAUSE_STATE_GAMEOVER(pauseCtx)) {
         if (IS_PAUSED(&play->pauseCtx)) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_NONE);
 #endif
             // Start Button Texture, Color & Label
@@ -3042,7 +3042,7 @@ void Interface_DrawItemButtons(PlayState* play) {
                                 (R_START_LABEL_Y(gSaveContext.language) + height) << 2, G_TX_RENDERTILE, 0, 0,
                                 texCoordScale, texCoordScale);
 #endif
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_RIGHT);
 #endif
         }
@@ -3115,7 +3115,7 @@ void Interface_DrawItemButtons(PlayState* play) {
             }
 
             OVERLAY_DISP = Gfx_TextureIA8(
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 OVERLAY_DISP, emptyCButtonTextures[temp],
 #else
                 OVERLAY_DISP, ((u8*)gButtonBackgroundTex + ((32 * 32) * (temp + 1))),
@@ -3323,7 +3323,7 @@ void func_8008A8B8(PlayState* play, s32 topY, s32 bottomY, s32 leftX, s32 rightX
 }
 
 void func_8008A994(InterfaceContext* interfaceCtx) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     f32 savedNear = interfaceCtx->view.zNear;
     f32 savedFar = interfaceCtx->view.zFar;
 
@@ -3335,7 +3335,7 @@ void func_8008A994(InterfaceContext* interfaceCtx) {
 #endif
     SET_FULLSCREEN_VIEWPORT(&interfaceCtx->view);
     View_ApplyOrthoToOverlay(&interfaceCtx->view);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     interfaceCtx->view.zNear = savedNear;
     interfaceCtx->view.zFar = savedFar;
 #endif
@@ -3371,7 +3371,7 @@ void Interface_Draw(PlayState* play) {
     s16 svar4;
     s16 svar5;
     s16 timerId;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     uintptr_t savedSegment2;
     uintptr_t savedSegment7;
     uintptr_t savedSegment8;
@@ -3380,7 +3380,7 @@ void Interface_Draw(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx, "../z_parameter.c", 3405);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     savedSegment2 = gSegments[0x02];
     savedSegment7 = gSegments[0x07];
     savedSegment8 = gSegments[0x08];
@@ -3398,7 +3398,7 @@ void Interface_Draw(PlayState* play) {
     if (pauseCtx->debugState == PAUSE_DEBUG_STATE_CLOSED) {
         Interface_InitVertices(play);
         func_8008A994(interfaceCtx);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_LEFT);
 #endif
         Health_DrawMeter(play);
@@ -3504,12 +3504,12 @@ void Interface_Draw(PlayState* play) {
         }
 
         Magic_DrawMeter(play);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_RIGHT);
 #endif
         Minimap_Draw(play);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_CENTER);
 #endif
         if ((R_PAUSE_BG_PRERENDER_STATE != PAUSE_BG_PRERENDER_PROCESS) &&
@@ -3519,7 +3519,7 @@ void Interface_Draw(PlayState* play) {
 
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_RIGHT);
 #endif
         Interface_DrawItemButtons(play);
@@ -3629,13 +3629,13 @@ void Interface_Draw(PlayState* play) {
         gDPPipeSync(OVERLAY_DISP++);
 
         func_8008A994(interfaceCtx);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_NONE);
 #endif
 
         if ((pauseCtx->state == PAUSE_STATE_MAIN) && (pauseCtx->mainState == PAUSE_MAIN_STATE_3)) {
             // Inventory Equip Effects
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             Interface_SetPspSegmentBase(0x08, pauseCtx->iconItemSegment);
 #endif
             gSPSegment(OVERLAY_DISP++, 0x08, pauseCtx->iconItemSegment);
@@ -4213,7 +4213,7 @@ void Interface_Draw(PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_parameter.c", 4269);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gSegments[0x02] = savedSegment2;
     gSegments[0x07] = savedSegment7;
     gSegments[0x08] = savedSegment8;

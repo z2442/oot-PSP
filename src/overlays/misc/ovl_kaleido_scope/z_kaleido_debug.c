@@ -9,13 +9,13 @@
 #include "translation.h"
 #include "play_state.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "interface.h"
 #endif
 
 #include "assets/textures/parameter_static/parameter_static.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define gDPLoadCounterDigitTexture(pkt, digit, cms, cmt)                                                        \
     gDPLoadTextureBlock(pkt, Interface_GetCounterDigitTexture(digit), G_IM_FMT_IA, G_IM_SIZ_16b, 8, 16, 0, cms, \
                         cmt, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD)

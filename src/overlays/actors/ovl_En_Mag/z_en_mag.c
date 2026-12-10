@@ -432,7 +432,7 @@ BAD_RETURN(s32) EnMag_DrawEffectTextures(Gfx** gfxP, void* maskTex, void* effect
     *gfxP = gfx;
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define TITLE_EFFECT_PSP_SAMPLE_SCALE 1
 
 static u8* EnMag_GetObjectTexture(PlayState* play, EnMag* this, void* texture) {
@@ -703,14 +703,14 @@ void EnMag_DrawInner(Actor* thisx, PlayState* play, Gfx** gfxP) {
     gDPSetEnvColor(gfx++, (s16)this->effectEnvColor[0], (s16)this->effectEnvColor[1], (s16)this->effectEnvColor[2],
                    255);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gDPSetCombineMode(gfx++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
 #endif
 
     if ((s16)this->effectPrimLodFrac != 0) {
         for (k = 0, i = 0, rectTop = 0; i < 3; i++) {
             for (j = 0, rectLeft = 64 + LOGO_X_SHIFT; j < 3; j++, k++, rectLeft += 64) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 EnMag_DrawPspEffectTextures(&gfx, play, effectMaskTextures[k], gTitleFlameEffectTex, 64, 64, 32, 32,
                                             rectLeft, rectTop, 64, 64, 1024, 1024, 1, 1, this);
 #else

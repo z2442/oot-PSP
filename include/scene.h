@@ -53,11 +53,22 @@ typedef struct Spawn {
 } Spawn;
 
 // Scene commands
+#if PLATFORM_PC
+/* 64-bit: the command payload word is pointer-sized and lives at offset 0x08,
+ * so every non-pointer payload field moves from 0x04+n to 0x08+n. */
+typedef uintptr_t SCmdWord;
+#define SCMD_WORD_PAD u8 pcWordPad[4];
+#define SCMD_PAD(n) char pad[(n) + 4]
+#else
+typedef u32 SCmdWord;
+#define SCMD_WORD_PAD
+#define SCMD_PAD(n) char pad[n]
+#endif
 
 typedef struct SCmdBase {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
-    /* 0x04 */ u32 data2;
+    /* 0x04 */ SCmdWord data2;
 } SCmdBase;
 
 typedef struct SCmdPlayerEntryList {
@@ -93,7 +104,7 @@ typedef struct SCmdRoomList {
 typedef struct SCmdWindSettings {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
-    /* 0x02 */ char pad[2];
+    /* 0x02 */ SCMD_PAD(2);
     /* 0x04 */ u8  x;
     /* 0x05 */ u8  y;
     /* 0x06 */ u8  z;
@@ -109,12 +120,14 @@ typedef struct SCmdSpawnList {
 typedef struct SCmdSpecialFiles {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  naviQuestHintFileId;
+    SCMD_WORD_PAD
     /* 0x04 */ u32 keepObjectId;
 } SCmdSpecialFiles;
 
 typedef struct SCmdRoomBehavior {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  gpFlag1;
+    SCMD_WORD_PAD
     /* 0x04 */ u32 gpFlag2;
 } SCmdRoomBehavior;
 
@@ -157,7 +170,7 @@ typedef struct SCmdLightSettingList {
 typedef struct SCmdTimeSettings {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
-    /* 0x02 */ char pad[2];
+    /* 0x02 */ SCMD_PAD(2);
     /* 0x04 */ u8  hour;
     /* 0x05 */ u8  min;
     /* 0x06 */ u8  timeSpeed;
@@ -166,7 +179,7 @@ typedef struct SCmdTimeSettings {
 typedef struct SCmdSkyboxSettings {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
-    /* 0x02 */ char pad[2];
+    /* 0x02 */ SCMD_PAD(2);
     /* 0x04 */ u8  skyboxId;
     /* 0x05 */ u8  skyboxConfig;
     /* 0x06 */ u8  envLightMode;
@@ -175,7 +188,7 @@ typedef struct SCmdSkyboxSettings {
 typedef struct SCmdSkyboxDisables {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
-    /* 0x02 */ char pad[2];
+    /* 0x02 */ SCMD_PAD(2);
     /* 0x04 */ u8  skyboxDisabled;
     /* 0x05 */ u8  sunMoonDisabled;
 } SCmdSkyboxDisables;
@@ -183,6 +196,7 @@ typedef struct SCmdSkyboxDisables {
 typedef struct SCmdEndMarker {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
+    SCMD_WORD_PAD
     /* 0x04 */ u32 data2;
 } SCmdEndMarker;
 
@@ -195,7 +209,7 @@ typedef struct SCmdExitList {
 typedef struct SCmdSoundSettings {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  specId;
-    /* 0x02 */ char pad[4];
+    /* 0x02 */ SCMD_PAD(4);
     /* 0x06 */ u8  natureAmbienceId;
     /* 0x07 */ u8  seqId;
 } SCmdSoundSettings;
@@ -203,7 +217,7 @@ typedef struct SCmdSoundSettings {
 typedef struct SCmdEchoSettings {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  data1;
-    /* 0x02 */ char pad[5];
+    /* 0x02 */ SCMD_PAD(5);
     /* 0x07 */ u8  echo;
 } SCmdEchoSettings;
 
@@ -222,6 +236,7 @@ typedef struct SCmdAltHeaders {
 typedef struct SCmdMiscSettings {
     /* 0x00 */ u8  code;
     /* 0x01 */ u8  sceneCamType;
+    SCMD_WORD_PAD
     /* 0x04 */ u32 area;
 } SCmdMiscSettings;
 
@@ -253,6 +268,15 @@ typedef union SceneCmd {
     SCmdMiscSettings      miscSettings;
     SCmdAltHeaders        altHeaders;
 } SceneCmd; // size = 0x8
+
+#if PLATFORM_PC
+_Static_assert(sizeof(SceneCmd) == 0x10, "PC scene commands are 16 bytes");
+_Static_assert(offsetof(SCmdMiscSettings, area) == 0x08, "PC scene payload word at 0x08");
+_Static_assert(offsetof(SCmdWindSettings, x) == 0x08, "PC scene payload bytes at 0x08");
+_Static_assert(offsetof(SCmdSoundSettings, seqId) == 0x0B, "PC scene payload bytes at 0x08");
+_Static_assert(offsetof(SCmdEchoSettings, echo) == 0x0B, "PC scene payload bytes at 0x08");
+_Static_assert(offsetof(SCmdCutsceneData, data) == 0x08, "PC scene payload pointer at 0x08");
+#endif
 
 typedef BAD_RETURN(s32) (*SceneCmdHandlerFunc)(struct PlayState*, SceneCmd*);
 

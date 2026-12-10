@@ -1,6 +1,6 @@
 #include "z_boss_ganon2.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_shadow.h"
 #include "oot_psp_gfx_ext.h"
 #endif
@@ -3393,7 +3393,7 @@ void func_80906538(BossGanon2* this, u8* shadowTexture, f32 arg2) {
             temp_a3 = sp64.x + 32.0f;
             temp_t0 = (s16)sp64.y * 64;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             OotPspShadow_Add(shadowTexture, temp_a3, temp_t0 / 64, D_809071EC[i]);
 #else
             if (D_809071EC[i] == 2) {
@@ -3442,7 +3442,7 @@ void BossGanon2_GenShadowTexture(void* shadowTexture, BossGanon2* this, PlayStat
     s16 i;
     u32* p = shadowTexture;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspShadow_Begin(shadowTexture, OOT_PSP_SHADOW_WRAP_ROWS);
 #else
     for (i = 0; i < 1024; i++, p++) {
@@ -3479,7 +3479,7 @@ void BossGanon2_DrawShadowTexture(void* shadowTexture, BossGanon2* this, PlaySta
     Matrix_Scale(1.65f, 1.0f, 1.65f, MTXMODE_APPLY);
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, gameState->gfxCtx, "../z_boss_ganon2.c", 6457);
     gSPDisplayList(POLY_OPA_DISP++, gGanonShadowMaterialDL);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gOotPspShadowMask(POLY_OPA_DISP++, shadowTexture);
 #endif
     gDPLoadTextureBlock(POLY_OPA_DISP++, shadowTexture, G_IM_FMT_I, G_IM_SIZ_8b, 64, 64, 0, G_TX_NOMIRROR | G_TX_CLAMP,

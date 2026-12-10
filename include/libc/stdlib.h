@@ -1,7 +1,7 @@
 #ifndef STDLIB_H
 #define STDLIB_H
 
-#if defined(TARGET_PSP) || defined(PLATFORM_PSP)
+#if defined(TARGET_PSP) || defined(PLATFORM_PSP) || defined(TARGET_PC)
 #include_next <stdlib.h>
 #else
 

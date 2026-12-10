@@ -25,10 +25,24 @@ typedef void (*AudioCustomUpdateFunction)(void);
 
 #define NO_LAYER ((SequenceLayer*)(-1))
 
+#if defined(TARGET_PC)
+// osRecvMesg stores a whole OSMesg, which is pointer-sized on 64-bit PC, so
+// integer receive buffers must be too.
+typedef intptr_t AudioMesgS32;
+typedef uintptr_t AudioMesgU32;
+#else
+typedef s32 AudioMesgS32;
+typedef u32 AudioMesgU32;
+#endif
+
 // Also known as "Pulses Per Quarter Note" or "Tatums Per Beat"
 #define SEQTICKS_PER_BEAT 48
 
+#if defined(TARGET_PC)
+#define IS_SEQUENCE_CHANNEL_VALID(ptr) ((uintptr_t)(ptr) != (uintptr_t)&gAudioCtx.sequenceChannelNone)
+#else
 #define IS_SEQUENCE_CHANNEL_VALID(ptr) ((u32)(ptr) != (u32)&gAudioCtx.sequenceChannelNone)
+#endif
 #define SEQ_NUM_CHANNELS 16
 #define SEQ_IO_VAL_NONE -1
 
@@ -65,7 +79,7 @@ typedef void (*AudioCustomUpdateFunction)(void);
 // Must be the same amount of samples as copied by aDuplicate() (audio microcode)
 #define WAVE_SAMPLE_COUNT 64
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #define AUDIO_RELOCATED_ADDRESS_START 0x01000000
 #else
 #define AUDIO_RELOCATED_ADDRESS_START K0BASE
@@ -376,7 +390,7 @@ typedef struct SequencePlayer {
 typedef struct AdsrSettings {
     /* 0x0 */ u8 decayIndex; // index used to obtain adsr decay rate from adsrDecayTable
     /* 0x1 */ u8 sustain;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     /* 0x2 */ u8 envelopeBigEndian;
 #else
     /* 0x2 */ u8 pad_02;
@@ -388,7 +402,7 @@ typedef struct AdsrSettings {
 typedef struct AdsrState {
     /* 0x00 */ union {
         struct A {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             /* 0x00 */ u8 envelopeBigEndian : 1;
 #else
             /* 0x00 */ u8 unused : 1;
@@ -412,7 +426,7 @@ typedef struct AdsrState {
 } AdsrState; // size = 0x20
 
 typedef struct StereoData {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     /* 0x00 */ u8 usesHeadsetPanEffects : 1;
     /* 0x00 */ u8 stereoHeadsetEffects : 1;
     /* 0x00 */ u8 strongLeft : 1;
@@ -616,7 +630,7 @@ typedef struct NoteSubEu {
         /* 0x00 */ volatile u8 enabled : 1;
         /* 0x00 */ u8 needsInit : 1;
         /* 0x00 */ u8 finished : 1; // ?
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         /* 0x00 */ u8 hasFourParts : 1;
 #else
         /* 0x00 */ u8 unused : 1;
@@ -1064,7 +1078,7 @@ typedef struct AudioHeapInitSizes {
 Acmd* AudioSynth_Update(Acmd* cmdStart, s32* cmdCnt, s16* aiStart, s32 aiBufLen);
 void AudioSynth_ProcessSequenceControl(void);
 Acmd* AudioSynth_BuildCommandList(Acmd* cmdStart, s32* cmdCnt, s16* aiStart, s32 aiBufLen);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 Acmd* AudioSynth_BuildCommandListMe(Acmd* cmdStart, s32* cmdCnt, s16* aiStart, s32 aiBufLen);
 s32 AudioSynth_CanBuildCommandsOnMe(void);
 void OotPspAudioSynth_WritebackMeState(void);

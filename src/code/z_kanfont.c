@@ -7,11 +7,11 @@
 #include "dma.h"
 #include "font.h"
 #include "message.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_asset_loader.h"
 #endif
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static void Font_SwapWideMessageBufferPsp(u16* buffer, s32 count) {
     s32 i;
 
@@ -79,12 +79,12 @@ void Font_LoadOrderedFont(Font* font) {
     u32 offset;
     const char* messageDataStart;
     u16* msgBufWide;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     const OotPspMessageEntry* pspMessageEntry;
 #endif
 
 #if OOT_NTSC && !PLATFORM_IQUE
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     pspMessageEntry = OotPsp_FindMessageEntry(gOotPspJpnMessageEntries, gOotPspJpnMessageEntriesCount, 0xFFFC);
     if (pspMessageEntry == NULL) {
         PRINTF("oot-psp font message 0xFFFC missing\n");
@@ -102,7 +102,7 @@ void Font_LoadOrderedFont(Font* font) {
     len = (u32)size / 2;
     DMA_REQUEST_SYNC(font->msgBufWide, (uintptr_t)_jpn_message_data_staticSegmentRomStart + font->msgOffset, size,
                      "../z_kanfont.c", UNK_LINE);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Font_SwapWideMessageBufferPsp(font->msgBufWide, len);
 #endif
 
@@ -123,7 +123,7 @@ void Font_LoadOrderedFont(Font* font) {
         }
     }
 #elif OOT_PAL
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     pspMessageEntry = OotPsp_FindMessageEntry(gOotPspNesMessageEntries, gOotPspNesMessageEntriesCount, 0xFFFC);
     if (pspMessageEntry == NULL) {
         PRINTF("oot-psp font message 0xFFFC missing\n");
@@ -161,7 +161,7 @@ void Font_LoadOrderedFont(Font* font) {
         }
     }
 #elif PLATFORM_IQUE
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     pspMessageEntry = OotPsp_FindMessageEntry(gOotPspJpnMessageEntries, gOotPspJpnMessageEntriesCount, 0xFFFC);
     if (pspMessageEntry == NULL) {
         PRINTF("oot-psp font message 0xFFFC missing\n");
@@ -179,7 +179,7 @@ void Font_LoadOrderedFont(Font* font) {
     len = (u32)size / 2;
     DMA_REQUEST_SYNC(font->msgBufWide, (uintptr_t)_jpn_message_data_staticSegmentRomStart + font->msgOffset, size,
                      "../z_kanfont.c", UNK_LINE);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Font_SwapWideMessageBufferPsp(font->msgBufWide, len);
 #endif
 

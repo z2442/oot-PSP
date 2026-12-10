@@ -136,13 +136,13 @@ static OotPspMixerMeStorage sMeScalarStorage __attribute__((aligned(64)));
 typedef struct {
     OotPspMixerState* currentMixer;
     s32 executingOnMe;
-    u8 cacheLinePadding[56];
+    u8 cacheLinePadding[64 - sizeof(void*) - sizeof(s32)];
 } OotPspMixerExecutionState;
 
 typedef struct {
     OotPspMixerMeStorage* meStorage;
     volatile s32 mixerVmeReady;
-    u8 cacheLinePadding[56];
+    u8 cacheLinePadding[64 - sizeof(void*) - sizeof(s32)];
 } OotPspMixerMeState;
 
 typedef struct {
@@ -1844,7 +1844,7 @@ static void OotPspMixer_ExecuteCommandListInternal(const Acmd* cmdList, s32 cmdC
     for (i = 0; i < cmdCount; i++) {
         const Acmd* cmd = &cmdList[i];
         u32 w0 = cmd->words.w0;
-        u32 w1 = cmd->words.w1;
+        AcmdWordValue w1 = cmd->words.w1;
         u32 opcode = w0 >> 24;
 
         /* The normal watchdog must see progress within a real mixer job,

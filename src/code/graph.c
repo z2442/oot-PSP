@@ -37,6 +37,10 @@
 #include "oot_psp_renderer.h"
 #include "oot_psp_performance.h"
 #include "oot_psp_zone_profile.h"
+#elif defined(TARGET_PC)
+#include "oot_psp_frame_interpolation.h"
+#include "oot_psp_video.h"
+#include "oot_psp_renderer.h"
 #endif
 
 #define GFXPOOL_HEAD_MAGIC 0x1234
@@ -390,7 +394,7 @@ void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
     CLOSE_DISPS(gfxCtx, "../graph.c", 975);
 #endif
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     {
         PlayState* play = (gameState->main == Play_Main) ? (PlayState*)gameState : NULL;
         OotPspFrameInterpolation_Begin(gameState, play ? play->sceneId : -1,
@@ -409,7 +413,7 @@ void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
 #else
     GameState_Update(gameState);
 #endif
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_End();
 #endif
 #if defined(TARGET_PSP) && defined(OOTDEBUG)
@@ -475,7 +479,7 @@ void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState) {
         GfxPool* pool = &gGfxPools[gfxCtx->gfxPoolIdx & 1];
 
         if (pool->headMagic != GFXPOOL_HEAD_MAGIC) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             PRINTF("oot-psp gfxpool head corrupt pool=%u magic=%04x start=%08x head=%08x tail=%08x rem=%d\n",
                    gfxCtx->gfxPoolIdx & 1, pool->headMagic, (u32)(uintptr_t)gfxCtx->polyOpa.start,
                    (u32)(uintptr_t)gfxCtx->polyOpa.p, (u32)(uintptr_t)gfxCtx->polyOpa.d,
@@ -617,7 +621,7 @@ void Graph_ThreadEntry(void* arg0) {
         }
 
         nextOvl = Graph_GetNextGameState(gameState);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         /* A Media Engine frame may still read this game state's memory. */
         OotPspRenderer_WaitIdle();
 #endif
@@ -641,7 +645,7 @@ void* Graph_Alloc(GraphicsContext* gfxCtx, size_t size) {
 
     ptr = THGA_AllocTail(&gfxCtx->polyOpa, alignedSize);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if (THGA_IsCrash(&gfxCtx->polyOpa)) {
         PRINTF("oot-psp graph alloc overflow size=%u aligned=%u start=%08x head=%08x tail=%08x rem=%d\n", (u32)size,
                (u32)alignedSize, (u32)(uintptr_t)thga->start, (u32)(uintptr_t)thga->p, (u32)(uintptr_t)thga->d,
@@ -665,7 +669,7 @@ void* Graph_Alloc2(GraphicsContext* gfxCtx, size_t size) {
 
     ptr = THGA_AllocTail(&gfxCtx->polyOpa, alignedSize);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if (THGA_IsCrash(&gfxCtx->polyOpa)) {
         PRINTF("oot-psp graph alloc2 overflow size=%u aligned=%u start=%08x head=%08x tail=%08x rem=%d\n", (u32)size,
                (u32)alignedSize, (u32)(uintptr_t)thga->start, (u32)(uintptr_t)thga->p, (u32)(uintptr_t)thga->d,

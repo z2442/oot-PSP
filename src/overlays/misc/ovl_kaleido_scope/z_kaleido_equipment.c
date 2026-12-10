@@ -10,14 +10,14 @@
 #include "play_state.h"
 #include "player.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "segmented_address.h"
 #endif
 
 #include "assets/textures/icon_item_static/icon_item_static.h"
 #include "assets/textures/parameter_static/parameter_static.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static void KaleidoScopeEquipment_SetPspSegmentBase(s32 segment, void* base) {
     gSegments[segment] = (base != NULL) ? OS_K0_TO_PHYSICAL(base) : 0;
 }
@@ -80,7 +80,7 @@ static u8 sEquipmentItemOffsets[] = {
 };
 
 void KaleidoScope_DrawEquipmentImage(PlayState* play, void* source, u32 width, u32 height) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     return;
 #else
     PauseContext* pauseCtx = &play->pauseCtx;
@@ -154,7 +154,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
     Vec3f pos;
     Vec3s rot;
     f32 scale;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     f32 portraitToPage;
 
     if (pauseCtx->state < PAUSE_STATE_OPENING_1) {
@@ -181,7 +181,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 
     rot.y = 32300;
     rot.x = rot.z = 0;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     // Convert the N64 portrait's 60-degree projection and camera at z = -400
     // into page units. The portrait occupies x = -64..0 and y = 50..-62.
     portraitToPage = (PAUSE_EQUIP_PLAYER_HEIGHT * 0.8660254f) / (pos.z + 400.0f);
@@ -734,7 +734,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
 #endif
     }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     KaleidoScopeEquipment_SetPspSegmentBase(0x07, pauseCtx->playerSegment);
     KaleidoScopeEquipment_SetPspSegmentBase(0x08, pauseCtx->iconItemSegment);
     KaleidoScopeEquipment_SetPspSegmentBase(0x09, pauseCtx->iconItem24Segment);

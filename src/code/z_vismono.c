@@ -14,7 +14,7 @@
 #include "gfx.h"
 #include "gfxalloc.h"
 #include "vis.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_gfx_ext.h"
 #endif
 
@@ -146,7 +146,7 @@ Gfx* VisMono_DesaturateDList(VisMono* this, Gfx* gfx) {
 
 void VisMono_Draw(VisMono* this, Gfx** gfxP) {
     Gfx* gfx = *gfxP;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     /*
      * The original effect reinterprets the N64 color framebuffer as 80 CI8
      * texture strips. The PSP renderer's N64 framebuffer is only a bookkeeping

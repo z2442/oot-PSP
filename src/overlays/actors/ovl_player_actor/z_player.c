@@ -12248,7 +12248,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     CLOSE_DISPS(play->state.gfxCtx, "../z_player.c", 19328);
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static f32 Player_GetPspHeadClipZ(PlayState* play, Player* player) {
     MtxF viewing;
     Vec3f headViewPos;
@@ -12302,7 +12302,7 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
         if (this->unk_6AD != 0) {
             Vec3f projectedHeadPos;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             projectedHeadPos.z = Player_GetPspHeadClipZ(play, this);
 #else
             SkinMatrix_Vec3fMtxFMultXYZ(&play->viewProjectionMtxF, &this->actor.focus.pos, &projectedHeadPos);

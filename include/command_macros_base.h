@@ -6,8 +6,8 @@
  * Each macro packs bytes (B), halfwords (H) and words (W, for consistency) into a single word
  */
 
-#if PLATFORM_PSP
-/* PSP direct assets are compiled as native little-endian data and read through native structs. */
+#if PLATFORM_PSP || PLATFORM_PC
+/* PSP/PC direct assets are compiled as native little-endian data and read through native structs. */
 #define CMD_BBBB(a, b, c, d) (_SHIFTL(a, 0, 8) | _SHIFTL(b, 8, 8) | _SHIFTL(c, 16, 8) | _SHIFTL(d, 24, 8))
 
 #define CMD_BBH(a, b, c) (_SHIFTL(a, 0, 8) | _SHIFTL(b, 8, 8) | _SHIFTL(c, 16, 16))
@@ -27,6 +27,10 @@
 
 #define CMD_W(a) (a)
 
+#if PLATFORM_PC
+#define CMD_PTR(a) (uintptr_t)(a)
+#else
 #define CMD_PTR(a) (u32)(a)
+#endif
 
 #endif

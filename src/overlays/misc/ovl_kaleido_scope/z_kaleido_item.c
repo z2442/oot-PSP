@@ -11,13 +11,13 @@
 #include "translation.h"
 #include "play_state.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "segmented_address.h"
 #endif
 
 #include "assets/textures/parameter_static/parameter_static.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define AMMO_DIGIT_TEXTURE(digit) SEGMENTED_TO_VIRTUAL(gAmmoDigitTextures[(digit)])
 #else
 #define AMMO_DIGIT_TEXTURE(digit) ((u8*)gAmmoDigit0Tex + (8 * 8 * (digit)))

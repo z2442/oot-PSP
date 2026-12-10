@@ -1923,9 +1923,206 @@ psp-port-clean:
 
 .PHONY: FORCE psp-port psp-port-eboot psp-port-clean
 
+#### PC Port (Windows x86-64, OpenGL, SDL2) ####
+# See docs/pc-port.md. Builds $(PC_PORT_BUILD_DIR)/oot-pc.exe for 64-bit Windows.
+# Run tools/pc/fetch_deps.sh once.
+
+PC_PORT_BUILD_DIR ?= build/pc-port/$(VERSION)
+PC_PORT_CC ?= x86_64-w64-mingw32-gcc
+PC_PORT_SDL2_DIR ?= tools/pc/deps/SDL2
+
+PC_PORT_SHARED_SOURCES := $(filter-out src/port/%,$(PSP_PORT_RUNTIME_SOURCES))
+PC_PORT_SHARED_OBJECTS := $(patsubst %.c,$(PC_PORT_BUILD_DIR)/%.o,$(PC_PORT_SHARED_SOURCES))
+
+PC_PORT_DEFINES := \
+	-D_LANGUAGE_C \
+	-DNON_MATCHING \
+	-DAVOID_UB \
+	-DDEBUG_FEATURES=$(DEBUG_FEATURES) \
+	-DOOT_VERSION=$(VERSION_MACRO) \
+	-DOOT_REVISION=$(REVISION) \
+	-DOOT_REGION=REGION_$(REGION) \
+	-DLIBULTRA_VERSION=LIBULTRA_VERSION_L \
+	-DLIBULTRA_PATCH=0 \
+	-DPLATFORM_PC=1 \
+	-DPLATFORM_N64=0 \
+	-DPLATFORM_GC=0 \
+	-DPLATFORM_IQUE=0 \
+	-DF3DEX_GBI_2 \
+	-DF3DEX_GBI_PL \
+	-DGBI_DOWHILE \
+	-DTARGET_PC=1
+
+PC_PORT_INCLUDES := \
+	-Iinclude \
+	-Iinclude/libc \
+	-Isrc \
+	-isystem $(BUILD_DIR) \
+	-I. \
+	-I$(EXTRACTED_DIR) \
+	-Isrc/port/pc \
+	-I$(PC_PORT_SDL2_DIR)/include \
+	-Isrc/port/pc/gfx \
+	-idirafter src/port/psp \
+	-idirafter src/port/psp/gfx
+
+# -idirafter src/port/psp: the shared game code calls the port API through the
+# portable PSP port headers (asset loader, renderer, frame interpolation, GBI
+# extensions); src/port/pc implements those entry points.
+
+# -mno-ms-bitfields keeps GCC/SysV bitfield layout (the decomp's structs and
+# asset data assume it). Pointer-cast warnings stay on: each one is a 64-bit
+# truncation to fix.
+PC_PORT_CFLAGS := -O2 -g -Wall -Wno-unused-parameter -Wno-unused-variable -Wno-missing-braces -Wno-unknown-pragmas \
+	-Wno-builtin-declaration-mismatch -Wpointer-to-int-cast -Wint-to-pointer-cast \
+	-Werror=implicit-function-declaration -Werror=incompatible-pointer-types \
+	-fno-strict-aliasing -fwrapv -fno-common -fsigned-char -mno-ms-bitfields \
+	-include src/port/pc/oot_pc_compat.h \
+	$(PC_PORT_DEFINES) $(PC_PORT_INCLUDES)
+
+$(PC_PORT_BUILD_DIR)/src/audio/internal/seqplayer.o: PC_PORT_CFLAGS += -DMML_VERSION=MML_VERSION_OOT
+
+$(PC_PORT_BUILD_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(PC_PORT_CC) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $(PC_PORT_CFLAGS) -o $@ $<
+
+$(PC_PORT_SHARED_OBJECTS): $(PSP_PORT_RUNTIME_GENERATED_ASSET_STAMP)
+
+# Asset reference objects (maintainer only; needs extracted/). Each asset symbol
+# gets its own COFF section so tools/pc_port_assets.py can read exact sizes.
+PC_PORT_ASSET_OBJECTS := $(patsubst %.c,$(PC_PORT_BUILD_DIR)/%.o,$(PSP_PORT_ASSET_SOURCES))
+$(PC_PORT_ASSET_OBJECTS): PC_PORT_CFLAGS += -fdata-sections
+$(PC_PORT_ASSET_OBJECTS) $(PSP_PORT_NATIVE_SEGMENT_OBJECTS): $(PSP_PORT_NATIVE_GENERATED_ASSET_STAMP)
+
+pc-port-reference-objects: $(PC_PORT_ASSET_OBJECTS) $(PSP_PORT_NATIVE_SEGMENT_OBJECTS)
+	@echo "Asset reference objects: $(words $(PC_PORT_ASSET_OBJECTS)) PC, $(words $(PSP_PORT_NATIVE_SEGMENT_OBJECTS)) PSP"
+
+.PHONY: pc-port-reference-objects
+
+# Asset metadata: generated sources restored from the checked-in snapshot
+# (tools/pc_port_assets.py build), transforms embedded for first launch.
+PC_PORT_META_DIR := assets/pc/$(VERSION)
+PC_PORT_ZLIB_DIR ?= tools/pc/deps/zlib
+PC_PORT_SETUP_STAMP := $(PC_PORT_BUILD_DIR)/setup.stamp
+PC_PORT_ASSET_SEGMENT_SOURCE := $(PC_PORT_BUILD_DIR)/oot_pc_asset_segments.S
+PC_PORT_ASSET_TABLE_SOURCE := $(PC_PORT_BUILD_DIR)/oot_pc_asset_tables.c
+PC_PORT_GENERATED_TABLE_SOURCES := \
+	$(PC_PORT_ASSET_TABLE_SOURCE) \
+	$(PC_PORT_BUILD_DIR)/oot_pc_message_tables.c \
+	$(PC_PORT_BUILD_DIR)/oot_pc_object_tables.c \
+	$(PC_PORT_BUILD_DIR)/oot_pc_audio_tables.c
+PC_PORT_ASSET_BLOB_SOURCE := $(PC_PORT_BUILD_DIR)/oot_pc_asset_blobs.S
+PC_PORT_KANREAD_TABLE := $(PC_PORT_BUILD_DIR)/oot_pc_kanread_table.inc
+PC_PORT_PLATFORM_SOURCES := \
+	src/port/pc/libultra_pc.c \
+	src/port/pc/oot_pc_asset_builder.c \
+	src/port/pc/oot_pc_asset_loader.c \
+	src/port/pc/oot_pc_audio.c \
+	src/port/pc/oot_pc_game.c \
+	src/port/pc/oot_pc_home_menu.c \
+	src/port/pc/oot_pc_input.c \
+	src/port/pc/oot_pc_kanread.c \
+	src/port/pc/oot_pc_main.c \
+	src/port/pc/oot_pc_memory.c \
+	src/port/pc/oot_pc_overlay.c \
+	src/port/pc/oot_pc_stubs.c \
+	src/port/pc/sched_pc.c \
+	src/port/pc/oot_pc_video.c \
+	src/port/pc/oot_pc_renderer.c \
+	src/port/pc/gfx/gfx_pc_gl.c \
+	src/port/pc/gfx/gfx_pc_gl_loader.c \
+	src/port/pc/gfx/gfx_pc_gu.c \
+	src/port/psp/gfx/gfx_cc.c \
+	src/port/psp/gfx/gfx_fast3d.c \
+	src/port/psp/oot_psp_audiomgr.c \
+	src/port/psp/oot_psp_frame_interpolation.c \
+	src/port/psp/oot_psp_mixer.c
+PC_PORT_PLATFORM_OBJECTS := $(patsubst %.c,$(PC_PORT_BUILD_DIR)/%.o,$(PC_PORT_PLATFORM_SOURCES)) \
+	$(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o) $(PC_PORT_GENERATED_TABLE_SOURCES:.c=.o) $(PC_PORT_ASSET_BLOB_SOURCE:.S=.o)
+
+$(PC_PORT_PLATFORM_OBJECTS): PC_PORT_CFLAGS += -I$(PC_PORT_ZLIB_DIR)/include
+
+$(PC_PORT_SETUP_STAMP): $(PC_PORT_META_DIR)/generated.zip tools/pc_port_assets.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/pc_port_assets.py restore $< $(PC_PORT_BUILD_DIR)
+	@touch $@
+
+$(PC_PORT_ASSET_SEGMENT_SOURCE) $(PC_PORT_GENERATED_TABLE_SOURCES): $(PC_PORT_SETUP_STAMP)
+	@test -f $@
+
+$(PC_PORT_GENERATED_TABLE_SOURCES:.c=.o): $(PC_PORT_BUILD_DIR)/%.o: $(PC_PORT_BUILD_DIR)/%.c
+	$(PC_PORT_CC) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $(PC_PORT_CFLAGS) -o $@ $<
+
+$(PC_PORT_GENERATED_TABLE_SOURCES:.c=.o): $(PSP_PORT_RUNTIME_GENERATED_ASSET_STAMP)
+
+# kanread.s is MIPS assembly; the PC uses a C version with the same index table.
+$(PC_PORT_KANREAD_TABLE): src/code/kanread.s
+	@mkdir -p $(dir $@)
+	sed -n 's/^.*\.half[[:space:]]*\(.*\)$$/\1,/p' $< > $@
+
+$(PC_PORT_BUILD_DIR)/src/port/pc/oot_pc_kanread.o: $(PC_PORT_KANREAD_TABLE)
+$(PC_PORT_BUILD_DIR)/src/port/pc/oot_pc_kanread.o: PC_PORT_CFLAGS += -I$(PC_PORT_BUILD_DIR)
+
+$(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o): $(PC_PORT_ASSET_SEGMENT_SOURCE)
+	$(PC_PORT_CC) -c -x assembler $< -o $@
+
+$(PC_PORT_ASSET_BLOB_SOURCE): $(PC_PORT_META_DIR)/asset_transform.z $(PC_PORT_META_DIR)/asset_widen.z
+	@mkdir -p $(dir $@)
+	@printf '%s\n' \
+		'.section .rdata,"dr"' \
+		'.balign 16' \
+		'.globl gOotPcAssetTransform' \
+		'gOotPcAssetTransform:' \
+		'.incbin "$(PC_PORT_META_DIR)/asset_transform.z"' \
+		'.globl gOotPcAssetTransformEnd' \
+		'gOotPcAssetTransformEnd:' \
+		'.balign 16' \
+		'.globl gOotPcAssetWiden' \
+		'gOotPcAssetWiden:' \
+		'.incbin "$(PC_PORT_META_DIR)/asset_widen.z"' \
+		'.globl gOotPcAssetWidenEnd' \
+		'gOotPcAssetWidenEnd:' > $@
+
+$(PC_PORT_ASSET_BLOB_SOURCE:.S=.o): $(PC_PORT_ASSET_BLOB_SOURCE)
+	$(PC_PORT_CC) -c -x assembler $< -o $@
+
+pc-port-objects: $(PC_PORT_SHARED_OBJECTS) $(PC_PORT_PLATFORM_OBJECTS)
+	@echo "PC port objects compiled: $(words $(PC_PORT_SHARED_OBJECTS)) shared, $(words $(PC_PORT_PLATFORM_OBJECTS)) platform in $(PC_PORT_BUILD_DIR)"
+
+# SDL2 and zlib are linked statically: oot-pc.exe needs no DLLs. Data files
+# (the ROM and the asset image built from it) live in data/ next to the exe.
+PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-pc.exe
+PC_PORT_LDFLAGS := -static -Wl,--high-entropy-va -Wl,--dynamicbase \
+	-L$(PC_PORT_SDL2_DIR)/lib -L$(PC_PORT_ZLIB_DIR)/lib
+PC_PORT_LIBS := -lSDL2 -lz -lm -lsetupapi -lcfgmgr32 -lwinmm -limm32 -lversion -lole32 -loleaut32 -luuid \
+	-lopengl32 -lgdi32 -luser32 -lshell32 -ladvapi32
+
+# As on the PSP, shared code links from an archive so that only referenced
+# objects are pulled in (e.g. one of z_lmap_mark_data{,_mq}.o).
+PC_PORT_AR ?= x86_64-w64-mingw32-ar
+PC_PORT_LIBRARY := $(PC_PORT_BUILD_DIR)/liboot_pc_shared.a
+
+$(PC_PORT_LIBRARY): $(PC_PORT_SHARED_OBJECTS)
+	$(file >$@.rsp,$^)
+	$(RM) $@
+	$(PC_PORT_AR) rcs $@ @$@.rsp
+
+$(PC_PORT_EXE): $(PC_PORT_PLATFORM_OBJECTS) $(PC_PORT_LIBRARY)
+	$(file >$@.rsp,$(PC_PORT_PLATFORM_OBJECTS))
+	$(PC_PORT_CC) -o $@ @$@.rsp -Wl,--start-group $(PC_PORT_LIBRARY) -Wl,--end-group \
+		$(PC_PORT_LDFLAGS) $(PC_PORT_LIBS)
+
+pc-port: $(PC_PORT_EXE)
+	@echo "Built $(PC_PORT_EXE)"
+
+pc-port-clean:
+	$(RM) -r $(PC_PORT_BUILD_DIR)
+
+.PHONY: pc-port pc-port-objects pc-port-clean
+
 FORCE:
 
--include $(DEP_FILES) $(PSP_PORT_DEP_FILES)
+-include $(DEP_FILES) $(PSP_PORT_DEP_FILES) $(PC_PORT_SHARED_OBJECTS:.o=.d) $(PC_PORT_ASSET_OBJECTS:.o=.d) $(PC_PORT_PLATFORM_OBJECTS:.o=.d)
 
 # Print target for debugging
 print-% : ; $(info $* is a $(flavor $*) variable set to [$($*)]) @true

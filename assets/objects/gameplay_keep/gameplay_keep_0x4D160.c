@@ -12,7 +12,7 @@ Gfx gKokiriDustMoteModelDL[3] = {
 };
 
 Gfx gSunDL[49] = {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gsSPMatrix(0x01000000, G_MTX_NOPUSH | G_MTX_MUL | G_MTX_MODELVIEW),
     gsDPPipeSync(),
     gsDPLoadTextureBlock_4b(gSun1Tex, G_IM_FMT_I, 64, 32, 0, G_TX_NOMIRROR | G_TX_CLAMP,

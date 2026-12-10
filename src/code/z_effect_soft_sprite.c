@@ -7,7 +7,7 @@
 #include "zelda_arena.h"
 #include "frame_advance.h"
 #include "effect.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
 #endif
 #include "play_state.h"
@@ -89,7 +89,7 @@ void EffectSs_Delete(EffectSs* effectSs) {
 void EffectSs_Reset(EffectSs* effectSs) {
     u32 i;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_ForgetIdentity(effectSs);
 #endif
     effectSs->type = EFFECT_SS_TYPE_MAX;
@@ -315,11 +315,11 @@ void EffectSs_Draw(PlayState* play, s32 index) {
     EffectSs* effectSs = &sEffectSsInfo.table[index];
 
     if (effectSs->draw != NULL) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         OotPspFrameInterpolation_SetIdentity(effectSs);
 #endif
         effectSs->draw(play, index, effectSs);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         OotPspFrameInterpolation_SetIdentity(NULL);
 #endif
     }

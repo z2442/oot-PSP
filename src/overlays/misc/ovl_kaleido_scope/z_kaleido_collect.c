@@ -9,7 +9,7 @@
 #include "ocarina.h"
 #include "play_state.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "interface.h"
 #include "segmented_address.h"
 #endif
@@ -19,7 +19,7 @@
 
 #define SONG_MAX_LENGTH 8
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define KALEIDO_COLLECT_TEXTURE(ptr) SEGMENTED_TO_VIRTUAL(ptr)
 #define gDPLoadCounterDigitTexture(pkt, digit, cms, cmt)                                                        \
     gDPLoadTextureBlock(pkt, Interface_GetCounterDigitTexture(digit), G_IM_FMT_IA, G_IM_SIZ_16b, 8, 16, 0, cms, \

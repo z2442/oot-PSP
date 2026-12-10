@@ -51,7 +51,7 @@ static MapMarkDataOverlay sMapMarkDataOvl = {
 static MapMarkData** sLoadedMarkDataTable;
 
 void MapMark_Init(PlayState* play) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     sMapMarkDataOvl.loadedRamAddr = NULL;
     sLoadedMarkDataTable = gMapMarkDataTable;
 #else

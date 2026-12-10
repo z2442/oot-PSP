@@ -27,7 +27,7 @@
 #include "play_state.h"
 #include "player.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_renderer.h"
 #endif
 
@@ -43,7 +43,7 @@
 #endif
 #include "assets/textures/icon_item_gameover_static/icon_item_gameover_static.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 void KaleidoScope_UpdateCursorVtx(PlayState* play);
 
 #define KALEIDO_SEGMENTED_PTR(ptr) SEGMENTED_TO_VIRTUAL(ptr)
@@ -974,7 +974,7 @@ static PreRender sPlayerPreRender;
 void* sPreRenderCvg;
 
 void KaleidoScope_SetupPlayerPreRender(PlayState* play) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     return;
 #else
     Gfx* gfx;
@@ -1004,7 +1004,7 @@ void KaleidoScope_SetupPlayerPreRender(PlayState* play) {
 }
 
 void KaleidoScope_ProcessPlayerPreRender(void) {
-#if !PLATFORM_PSP
+#if !PLATFORM_PSP && !PLATFORM_PC
     Sleep_Msec(50);
     PreRender_ApplyFilters(&sPlayerPreRender);
     PreRender_Destroy(&sPlayerPreRender);
@@ -1071,7 +1071,7 @@ void KaleidoScope_MoveCursorToSpecialPos(PlayState* play, u16 specialPos) {
 }
 
 void KaleidoScope_DrawQuadTextureRGBA32(GraphicsContext* gfxCtx, void* texture, u16 width, u16 height, u16 point) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     /* Callers pass asset symbols here. Resolve them as segmented addresses even
      * when segment 9 numerically overlaps the PSP system heap. */
     texture = SEGMENTED_TO_VIRTUAL_EXPLICIT(texture);
@@ -1211,7 +1211,7 @@ void KaleidoScope_DrawCursor(PlayState* play, u16 pageIndex) {
         if (pauseCtx->pageIndex == pageIndex) {
 
             // Draw PAUSE_CURSOR_QUAD_TL, PAUSE_CURSOR_QUAD_TR, PAUSE_CURSOR_QUAD_BL, PAUSE_CURSOR_QUAD_BR
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_UpdateCursorVtx(play);
 #endif
 
@@ -3490,7 +3490,7 @@ void KaleidoScope_Draw(PlayState* play) {
     pauseCtx->stickAdjX = input->rel.stick_x;
     pauseCtx->stickAdjY = input->rel.stick_y;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     KaleidoScope_SetPspSegmentBase(0x02, interfaceCtx->parameterSegment);
     KaleidoScope_SetPspSegmentBase(0x07, pauseCtx->playerSegment);
     KaleidoScope_SetPspSegmentBase(0x08, pauseCtx->iconItemSegment);
@@ -3598,7 +3598,7 @@ void KaleidoScope_UpdateCursorVtx(PlayState* play) {
     s16 tlOffsetY;
     s16 bottomOffsetY;
     s16 rightOffsetX;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     s16 baseX;
     s16 baseY;
 #endif
@@ -3664,7 +3664,7 @@ void KaleidoScope_UpdateCursorVtx(PlayState* play) {
     // and the position of the cursor in `pauseCtx->cursorVtx[0].v.ob`
     // (see `KaleidoScope_SetCursorPos` and other `PAUSE_CURSOR_QUAD_TL` uses)
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     baseX = pauseCtx->cursorVtx[0].v.ob[0] + tlOffsetX;
     baseY = pauseCtx->cursorVtx[0].v.ob[1] + tlOffsetY;
 
@@ -3831,7 +3831,7 @@ void KaleidoScope_Update(PlayState* play) {
             size1 = Player_InitPauseDrawData(play, pauseCtx->playerSegment, &pauseCtx->playerSkelAnime);
             PRINTF(T("プレイヤー size1＝%x\n", "Player size1=%x\n"), size1);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x07, pauseCtx->playerSegment);
 #endif
 
@@ -3842,7 +3842,7 @@ void KaleidoScope_Update(PlayState* play) {
             DMA_REQUEST_SYNC(pauseCtx->iconItemSegment, (uintptr_t)_icon_item_staticSegmentRomStart, size0,
                              "../z_kaleido_scope_PAL.c", 3662);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x08, pauseCtx->iconItemSegment);
 #else
             gSegments[8] = OS_K0_TO_PHYSICAL(pauseCtx->iconItemSegment);
@@ -3862,7 +3862,7 @@ void KaleidoScope_Update(PlayState* play) {
             DMA_REQUEST_SYNC(pauseCtx->iconItem24Segment, (uintptr_t)_icon_item_24_staticSegmentRomStart, size,
                              "../z_kaleido_scope_PAL.c", 3675);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x09, pauseCtx->iconItem24Segment);
 #endif
 
@@ -3894,7 +3894,7 @@ void KaleidoScope_Update(PlayState* play) {
                     DMA_REQUEST_SYNC(pauseCtx->iconItemAltSegment, (uintptr_t)_icon_item_dungeon_staticSegmentRomStart,
                                      size2, "../z_kaleido_scope_PAL.c", 3712);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                     KaleidoScope_SetPspSegmentBase(0x0C, pauseCtx->iconItemAltSegment);
 #endif
 
@@ -3910,7 +3910,7 @@ void KaleidoScope_Update(PlayState* play) {
                     PRINTF("icon_item_field field-size2=%x\n", size2);
                     DMA_REQUEST_SYNC(pauseCtx->iconItemAltSegment, (uintptr_t)_icon_item_field_staticSegmentRomStart,
                                      size2, "../z_kaleido_scope_PAL.c", 3726);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                     KaleidoScope_SetPspSegmentBase(0x0C, pauseCtx->iconItemAltSegment);
 #endif
                     break;
@@ -3924,7 +3924,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_jpn dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_jpn_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", UNK_LINE);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             } else {
@@ -3932,7 +3932,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_nes_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", UNK_LINE);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             }
@@ -3942,7 +3942,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_nes_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", 3739);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             } else if (gSaveContext.language == LANGUAGE_GER) {
@@ -3950,7 +3950,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_ger_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", 3746);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             } else {
@@ -3958,14 +3958,14 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_fra_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", 3753);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             }
 #endif
 
             pauseCtx->nameSegment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItemLangSegment + size);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x0A, pauseCtx->nameSegment);
 #endif
 
@@ -4520,7 +4520,7 @@ void KaleidoScope_Update(PlayState* play) {
             DMA_REQUEST_SYNC(pauseCtx->iconItemSegment, (uintptr_t)_icon_item_staticSegmentRomStart, size0,
                              "../z_kaleido_scope_PAL.c", 4356);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x08, pauseCtx->iconItemSegment);
 #endif
 
@@ -4530,7 +4530,7 @@ void KaleidoScope_Update(PlayState* play) {
             DMA_REQUEST_SYNC(pauseCtx->iconItem24Segment, (uintptr_t)_icon_item_24_staticSegmentRomStart, size,
                              "../z_kaleido_scope_PAL.c", 4363);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x09, pauseCtx->iconItem24Segment);
 #endif
 
@@ -4541,7 +4541,7 @@ void KaleidoScope_Update(PlayState* play) {
             DMA_REQUEST_SYNC(pauseCtx->iconItemAltSegment, (uintptr_t)_icon_item_gameover_staticSegmentRomStart, size2,
                              "../z_kaleido_scope_PAL.c", 4370);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             KaleidoScope_SetPspSegmentBase(0x0C, pauseCtx->iconItemAltSegment);
 #endif
 
@@ -4553,7 +4553,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_jpn dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_jpn_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", UNK_LINE);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             } else {
@@ -4561,7 +4561,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_nes_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", UNK_LINE);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             }
@@ -4571,7 +4571,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_nes_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", 4379);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             } else if (gSaveContext.language == LANGUAGE_GER) {
@@ -4579,7 +4579,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_ger_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", 4386);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             } else {
@@ -4587,7 +4587,7 @@ void KaleidoScope_Update(PlayState* play) {
                 PRINTF("icon_item_dungeon dungeon-size=%x\n", size);
                 DMA_REQUEST_SYNC(pauseCtx->iconItemLangSegment, (uintptr_t)_icon_item_fra_staticSegmentRomStart, size,
                                  "../z_kaleido_scope_PAL.c", 4393);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                 KaleidoScope_SetPspSegmentBase(0x0D, pauseCtx->iconItemLangSegment);
 #endif
             }
@@ -4811,7 +4811,7 @@ void KaleidoScope_Update(PlayState* play) {
                     pauseCtx->state = PAUSE_STATE_OFF;
                     R_UPDATE_RATE = 3;
                     R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_OFF;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
                     OotPspRenderer_SetPauseBackgroundActive(false);
 #endif
                     func_800981B8(&play->objectCtx);
@@ -4874,7 +4874,7 @@ void KaleidoScope_Update(PlayState* play) {
             pauseCtx->state = PAUSE_STATE_OFF;
             R_UPDATE_RATE = 3;
             R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_OFF;
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             OotPspRenderer_SetPauseBackgroundActive(false);
             KaleidoScope_RestorePspGameplaySegments(play);
 #endif

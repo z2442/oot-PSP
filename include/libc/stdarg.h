@@ -1,7 +1,7 @@
 #ifndef STDARG_H
 #define STDARG_H
 
-#if defined(TARGET_PSP) || defined(PLATFORM_PSP)
+#if defined(TARGET_PSP) || defined(PLATFORM_PSP) || defined(TARGET_PC)
 #include_next <stdarg.h>
 #else
 

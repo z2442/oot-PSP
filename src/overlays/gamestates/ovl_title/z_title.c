@@ -30,7 +30,7 @@
 #include "environment.h"
 #include "save.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define nintendo_rogo_static_Tex_000000_WIDTH 192
 #define nintendo_rogo_static_Tex_000000_HEIGHT 32
 extern u64 nintendo_rogo_static_Tex_000000[];
@@ -111,7 +111,7 @@ void ConsoleLogo_SetupView(ConsoleLogoState* this, f32 x, f32 y, f32 z) {
     View_Apply(view, VIEW_ALL);
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static u8 ConsoleLogo_ReadI8Texel(const u8* texture, s16 width, s16 height, s16 x, s16 y) {
     x %= width;
     y %= height;
@@ -218,7 +218,7 @@ void ConsoleLogo_Draw(ConsoleLogoState* this) {
 
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, this->state.gfxCtx, "../z_title.c", 424);
     gSPDisplayList(POLY_OPA_DISP++, CONSOLE_LOGO_DL);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     /*
      * The PSP backend imports this boot logo's I8 texture with alpha, so a
      * single pass reads too translucent. Layer it locally instead of changing
@@ -229,7 +229,7 @@ void ConsoleLogo_Draw(ConsoleLogoState* this) {
     gSPDisplayList(POLY_OPA_DISP++, CONSOLE_LOGO_DL);
 #endif
     Gfx_SetupDL_39Opa(this->state.gfxCtx);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     ConsoleLogo_DrawPspWordmark(this);
 #else
     gDPPipeSync(POLY_OPA_DISP++);
@@ -267,7 +267,7 @@ void ConsoleLogo_Main(GameState* thisx) {
     OPEN_DISPS(this->state.gfxCtx, "../z_title.c", 494);
 
     gSPSegment(POLY_OPA_DISP++, 0, NULL);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gSegments[1] = OS_K0_TO_PHYSICAL(this->staticSegment);
 #endif
     gSPSegment(POLY_OPA_DISP++, 1, this->staticSegment);

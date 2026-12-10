@@ -16,7 +16,7 @@
 #include "play_state.h"
 #include "player.h"
 #include "save.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_gfx_ext.h"
 #endif
 
@@ -422,7 +422,7 @@ void Minimap_Draw(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx, "../z_map_exp.c", 626);
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     /* Keep the map image, entrance/chest markers and compass arrows in the
      * same uniformly scaled right-anchored HUD space in 4:3 and 16:9. */
     gOotPspSetHudAnchor(OVERLAY_DISP++, OOT_PSP_HUD_ANCHOR_RIGHT);

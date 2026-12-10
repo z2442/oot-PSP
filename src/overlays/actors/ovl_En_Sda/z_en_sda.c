@@ -14,7 +14,7 @@
 #include "play_state.h"
 #include "player.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_shadow.h"
 #include "oot_psp_gfx_ext.h"
 #endif
@@ -182,7 +182,7 @@ void func_80AF8F60(Player* player, u8* shadowTexture, f32 arg2) {
             temp_t0 = sp7C.x + 32.0f;
             temp_t1 = (s16)sp7C.y << 6;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             OotPspShadow_Add(shadowTexture, temp_t0, temp_t1 / 64, D_80AFA15C[i]);
 #else
             if (D_80AFA15C[i] == 2) {
@@ -269,7 +269,7 @@ void func_80AF95C4(EnSda* this, u8* shadowTexture, Player* player, PlayState* pl
     Vec3f sp64[22];
 
     PRINTF("SDA CONT \n");
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspShadow_Begin(shadowTexture, BREG(57) != 0 ? OOT_PSP_SHADOW_BORDER : 0);
 #else
     if (BREG(57) != 0) {
@@ -326,7 +326,7 @@ void func_80AF95C4(EnSda* this, u8* shadowTexture, Player* player, PlayState* pl
             temp_t0 = sp188.x + 32.0f;
             temp_t1 = (s16)sp188.y << 6;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             OotPspShadow_Add(shadowTexture, temp_t0, temp_t1 / 64, 0);
 #else
             for (j = 0; j < 6; j++) {
@@ -346,7 +346,7 @@ void func_80AF95C4(EnSda* this, u8* shadowTexture, Player* player, PlayState* pl
         }
     }
     if (BREG(61) == 1) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         OotPspShadowMask* mask = (OotPspShadowMask*)shadowTexture;
         mask->flags |= OOT_PSP_SHADOW_GRADIENT;
         mask->gradientBase = 255 - BREG(61);
@@ -385,7 +385,7 @@ void func_80AF9C70(u8* shadowTexture, Player* player, PlayState* play) {
     Matrix_Scale(((BREG(56) - 250) / 1000.0f) + 0.6f, 1.0f, ((BREG(59) - 250) / 1000.0f) + 0.6f, MTXMODE_APPLY);
     MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx, "../z_en_sda.c", 860);
     gSPDisplayList(POLY_XLU_DISP++, D_80AFA3D8);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gOotPspShadowMask(POLY_XLU_DISP++, shadowTexture);
 #endif
     gDPLoadTextureBlock(POLY_XLU_DISP++, shadowTexture, G_IM_FMT_I, G_IM_SIZ_8b, 0x40, 0x40, 0,

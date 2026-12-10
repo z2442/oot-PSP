@@ -2055,7 +2055,7 @@ void FileSelect_Main(GameState* thisx) {
 #endif
 
     gSPSegment(POLY_OPA_DISP++, 0x00, NULL);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     gSegments[1] = OS_K0_TO_PHYSICAL(this->staticSegment);
     gSegments[2] = OS_K0_TO_PHYSICAL(this->parameterSegment);
 #if OOT_PAL_N64

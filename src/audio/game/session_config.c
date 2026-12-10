@@ -1,6 +1,6 @@
 #include "audio.h"
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 /* ME cache operations are 64-byte granular. Keep their audio-context ranges
  * from sharing a line with Allegrex-owned globals in neighboring sections. */
 AudioContext gAudioCtx __attribute__((aligned(64)));

@@ -5,7 +5,7 @@
 #include "ultra64.h"
 #include "versions.h"
 #include "audio.h"
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #include "oot_psp_audio_commands.h"
 #endif
 
@@ -271,8 +271,8 @@ void* AudioHeap_Alloc(AudioAllocPool* pool, u32 size) {
  * original name: Nas_HeapInit
  */
 void AudioHeap_InitPool(AudioAllocPool* pool, void* ramAddr, u32 size) {
-    pool->curRamAddr = pool->startRamAddr = (u8*)ALIGN16((u32)ramAddr);
-    pool->size = size - ((u32)ramAddr & 0xF);
+    pool->curRamAddr = pool->startRamAddr = (u8*)ALIGN16((uintptr_t)ramAddr);
+    pool->size = size - ((uintptr_t)ramAddr & 0xF);
     pool->numEntries = 0;
 }
 
@@ -626,7 +626,7 @@ void* AudioHeap_AllocCached(s32 tableType, s32 size, s32 cache, s32 id) {
 
             case 1:
                 temporaryCache->entries[1].ramAddr =
-                    (u8*)((u32)(temporaryPool->startRamAddr + temporaryPool->size - size) & ~0xF);
+                    (u8*)((uintptr_t)(temporaryPool->startRamAddr + temporaryPool->size - size) & ~0xF);
                 temporaryCache->entries[1].id = id;
                 temporaryCache->entries[1].size = size;
                 if (temporaryCache->entries[0].id != -1 &&
@@ -980,10 +980,13 @@ void AudioHeap_Init(void) {
 
     gAudioCtx.sampleDmaCount = 0;
 
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #if defined(TARGET_PSP)
     if (samplingFrequency > OOT_PSP_AUDIO_SOURCE_FREQUENCY) {
         samplingFrequency = OOT_PSP_AUDIO_SOURCE_FREQUENCY;
     }
+#endif
+    /* Sample banks are resident in the asset image. */
     persistentSampleBankCacheSize = 0;
     temporarySampleBankCacheSize = 0;
 #endif
@@ -1011,7 +1014,7 @@ void AudioHeap_Init(void) {
     // SampleDma buffer size
     gAudioCtx.sampleDmaBufSize1 = spec->sampleDmaBufSize1;
     gAudioCtx.sampleDmaBufSize2 = spec->sampleDmaBufSize2;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (gAudioCtx.sampleDmaBufSize1 < 0x1000) {
         gAudioCtx.sampleDmaBufSize1 = 0x1000;
     }
@@ -1205,7 +1208,7 @@ void AudioHeap_Init(void) {
     intMask = osSetIntMask(OS_IM_NONE);
     osWritebackDCacheAll();
     osSetIntMask(intMask);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioSynth_InvalidateMeCaches();
 #endif
 }
@@ -1452,7 +1455,7 @@ void AudioHeap_UnapplySampleCache(SampleCacheEntry* entry, Sample* sample) {
         if (sample->sampleAddr == entry->allocatedAddr) {
             sample->sampleAddr = entry->sampleAddr;
             sample->medium = entry->origMedium;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudioSynth_PublishMeAssetRange(sample, sizeof(*sample));
 #endif
         }
@@ -1525,8 +1528,8 @@ void AudioHeap_DiscardSampleCaches(void) {
 }
 
 typedef struct StorageChange {
-    u32 oldAddr;
-    u32 newAddr;
+    uintptr_t oldAddr;
+    uintptr_t newAddr;
     u32 size;
     u8 newMedium;
 } StorageChange;
@@ -1536,13 +1539,13 @@ typedef struct StorageChange {
  */
 void AudioHeap_ChangeStorage(StorageChange* change, Sample* sample) {
     if (sample != NULL) {
-        u32 startAddr = change->oldAddr;
-        u32 endAddr = change->oldAddr + change->size;
+        uintptr_t startAddr = change->oldAddr;
+        uintptr_t endAddr = change->oldAddr + change->size;
 
-        if (((u32)sample->sampleAddr >= startAddr) && ((u32)sample->sampleAddr < endAddr)) {
+        if (((uintptr_t)sample->sampleAddr >= startAddr) && ((uintptr_t)sample->sampleAddr < endAddr)) {
             sample->sampleAddr += -startAddr + change->newAddr;
             sample->medium = change->newMedium;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudioSynth_PublishMeAssetRange(sample, sizeof(*sample));
 #endif
         }
@@ -1582,12 +1585,12 @@ void AudioHeap_ApplySampleBankCacheInternal(s32 apply, s32 sampleBankId) {
     Drum* drum;
     Instrument* inst;
     SoundEffect* soundEffect;
-    u32* fakematch;
+    uintptr_t* fakematch;
     s32 pad[4];
 
     sampleBankTable = gAudioCtx.sampleBankTable;
     numFonts = gAudioCtx.soundFontTable->header.numEntries;
-    change.oldAddr = (u32)AudioHeap_SearchCaches(SAMPLE_TABLE, CACHE_EITHER, sampleBankId);
+    change.oldAddr = (uintptr_t)AudioHeap_SearchCaches(SAMPLE_TABLE, CACHE_EITHER, sampleBankId);
     if (change.oldAddr == 0) {
         return;
     }
@@ -1604,7 +1607,7 @@ void AudioHeap_ApplySampleBankCacheInternal(s32 apply, s32 sampleBankId) {
 
     fakematch = &change.oldAddr;
     if (apply && (apply == true)) {
-        u32 temp = change.newAddr;
+        uintptr_t temp = change.newAddr;
 
         change.newAddr = *fakematch; // = change.oldAddr
         change.oldAddr = temp;

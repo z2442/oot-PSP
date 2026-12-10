@@ -25,7 +25,7 @@
 #include "room.h"
 #include "save.h"
 #include "skin_matrix.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_renderer.h"
 #endif
 
@@ -293,7 +293,7 @@ s32 Room_DecodeJpeg(void* data) {
         PRINTF(T("ワークバッファアドレス（Ｚバッファ）%08x\n", "Work buffer address (Z buffer) %08x\n"), gZBuffer);
 
         time = osGetTime();
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!Jpeg_Decode(data, data, gGfxSPTaskOutputBuffer, sizeof(gGfxSPTaskOutputBuffer))) {
 #else
         if (!Jpeg_Decode(data, gZBuffer, gGfxSPTaskOutputBuffer, sizeof(gGfxSPTaskOutputBuffer))) {
@@ -302,7 +302,7 @@ s32 Room_DecodeJpeg(void* data) {
 
             PRINTF(T("成功…だと思う。 time = %6.3f ms \n", "Success... I think. time = %6.3f ms\n"),
                    OS_CYCLES_TO_USEC(time) / 1000.0f);
-#if !defined(TARGET_PSP)
+#if !defined(TARGET_PSP) && !defined(TARGET_PC)
             PRINTF(T("ワークバッファから元のアドレスに書き戻します。\n",
                      "Writing back to original address from work buffer.\n"));
             PRINTF(T("元のバッファのサイズが150キロバイト無いと暴走するでしょう。\n",
@@ -593,7 +593,7 @@ void Room_Init(PlayState* play, Room* room) {
     room->segment = NULL;
 }
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 static s32 sPspPendingRoomHasJpegBackground;
 static u16 sPspPendingRoomWidth;
 static u16 sPspPendingRoomHeight;
@@ -649,7 +649,7 @@ static void Room_ApplyPspPendingRenderResolution(void) {
 #endif
 
 static u32 Room_GetRomFileSize(RomFile* roomFile) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if ((roomFile->vromStart != 0) && (roomFile->vromEnd == 0)) {
         return 0;
     }
@@ -712,7 +712,7 @@ u32 Room_SetupFirstRoom(PlayState* play, RoomContext* roomCtx) {
     }
 
     PRINTF_COLOR_YELLOW();
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     if (roomBufferSize == 0) {
         roomBufferSize = 16;
     }
@@ -756,14 +756,14 @@ u32 Room_SetupFirstRoom(PlayState* play, RoomContext* roomCtx) {
  */
 s32 Room_RequestNewRoom(PlayState* play, RoomContext* roomCtx, s32 roomNum) {
     if (roomCtx->status == 0) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         RomFile* roomFile;
 #else
         RomFile* roomFile = &play->roomList.romFiles[roomNum];
 #endif
         u32 size;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         ASSERT((roomNum >= 0) && (roomNum < play->roomList.count),
                "read_room_ID < game_play->room_rom_address.num", "../z_room.c", 1009);
         roomFile = &play->roomList.romFiles[roomNum];
@@ -774,11 +774,11 @@ s32 Room_RequestNewRoom(PlayState* play, RoomContext* roomCtx, s32 roomNum) {
         roomCtx->curRoom.segment = NULL;
         roomCtx->status = 1;
 
-#if !PLATFORM_PSP
+#if !PLATFORM_PSP && !PLATFORM_PC
         ASSERT(roomNum < play->roomList.count, "read_room_ID < game_play->room_rom_address.num", "../z_room.c", 1009);
 #endif
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
         if ((roomFile->vromStart != 0) && (roomFile->vromEnd == 0)) {
             roomCtx->roomRequestAddr = (void*)roomFile->vromStart;
             osCreateMesgQueue(&roomCtx->loadQueue, &roomCtx->loadMsg, 1);
@@ -828,7 +828,7 @@ s32 Room_ProcessRoomRequest(PlayState* play, RoomContext* roomCtx) {
             gSegments[3] = OS_K0_TO_PHYSICAL(roomCtx->curRoom.segment);
 
             Scene_ExecuteCommands(play, roomCtx->curRoom.segment);
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
             Room_SetPspPendingRenderResolution(&roomCtx->curRoom);
             if (roomCtx->prevRoom.num < 0) {
                 Room_ApplyPspPendingRenderResolution();
@@ -864,7 +864,7 @@ void Room_FinishRoomChange(PlayState* play, RoomContext* roomCtx) {
     roomCtx->prevRoom.num = -1;
     roomCtx->prevRoom.segment = NULL;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     Room_ApplyPspPendingRenderResolution();
 #endif
 

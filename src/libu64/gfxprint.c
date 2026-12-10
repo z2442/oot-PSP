@@ -13,7 +13,7 @@ ALIGNED(8) u16 sGfxPrintFontTLUT[64] = {
 };
 
 ALIGNED(8) u16 sGfxPrintRainbowTLUT[16] = {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     /* Texture import consumes bytes in N64 order on every platform. */
     0x01F8, 0xC1FB, 0xC1FF, 0xC107, 0x2104, 0x3F00, 0x3F80, 0x3FF8,
     0x01F8, 0xC1FB, 0xC1FF, 0xC107, 0x2104, 0x3F00, 0x3F80, 0x3FF8,

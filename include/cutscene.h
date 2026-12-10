@@ -374,7 +374,7 @@ typedef union CsCmdLightSetting {
 
 typedef union CsCmdStartSeq {
     struct {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         /* 0x00 */ u8 seqIdPlusOne;
         /* 0x01 */ u8 unused0;
 #else
@@ -389,7 +389,7 @@ typedef union CsCmdStartSeq {
 
 typedef union CsCmdStopSeq {
     struct {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         /* 0x00 */ u8 seqIdPlusOne;
         /* 0x01 */ u8 unused0;
 #else

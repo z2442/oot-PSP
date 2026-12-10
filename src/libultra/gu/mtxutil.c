@@ -1,5 +1,5 @@
 #include "ultra64.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
 #endif
 
@@ -8,7 +8,7 @@ void guMtxF2L(f32 mf[4][4], Mtx* m) {
     s32 e1, e2;
     s32 *ai, *af;
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspFrameInterpolation_Record(m, mf, __builtin_return_address(0));
 #endif
     ai = (s32*)&m->m[0][0];

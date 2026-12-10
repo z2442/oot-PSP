@@ -32,7 +32,7 @@
 #include "player.h"
 #include "save.h"
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_renderer.h"
 #endif
 
@@ -277,7 +277,7 @@ s32 Environment_ZBufValToFixedPoint(s32 zBufferVal) {
 }
 
 u16 Environment_GetPixelDepth(s32 x, s32 y) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     return OotPspRenderer_IsDepthClear(x, y) ? GPACK_ZDZ(G_MAXFBZ, 0) : 0;
 #else
     s32 pixelDepth = gZBuffer[y][x];

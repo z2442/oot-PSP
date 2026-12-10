@@ -4,7 +4,7 @@
 
 #include "ultra64.h"
 #include "audio.h"
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #include "oot_psp_audio_backend.h"
 #endif
 
@@ -34,7 +34,7 @@ void Audio_WritebackDCache(void* buf, s32 size) {
  * @return 0 if the DMA was enqueued successfully, -1 if the DMA could not yet be queued.
  */
 s32 osAiSetNextBuffer(void* buf, u32 size) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     return OotPspAudioBackend_Queue(buf, size);
 #else
     static u8 hdwrBugFlag = false;

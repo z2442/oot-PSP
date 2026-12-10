@@ -14,7 +14,7 @@
 // Texture memory size, 4 KiB
 #define TMEM_SIZE 0x1000
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define GFX_POOL_POLY_OPA_BUFFER_SIZE 0x3000
 #else
 #define GFX_POOL_POLY_OPA_BUFFER_SIZE 0x17E0
@@ -130,7 +130,7 @@ void Graph_CloseDisps(Gfx** dispRefs, GraphicsContext* gfxCtx, const char* file,
     }                                   \
     (void)0
 
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #define GRAPH_ALLOC(gfxCtx, size) Graph_Alloc(gfxCtx, size)
 #else
 #define GRAPH_ALLOC(gfxCtx, size) ((void*)((gfxCtx)->polyOpa.d = (Gfx*)((u8*)(gfxCtx)->polyOpa.d - ALIGN16(size))))

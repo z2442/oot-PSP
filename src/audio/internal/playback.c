@@ -4,15 +4,22 @@
 #include "ultra64.h"
 #include "audio.h"
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
+#if defined(TARGET_PC)
+/* PC game memory, assets and the exe image all live above 4 GiB
+ * (OOT_PC_LOW_ADDRESS_LIMIT) and below the top of user space. */
+#define OOT_PSP_AUDIO_NATIVE_PTR_START 0x100000000ULL
+#define OOT_PSP_AUDIO_NATIVE_PTR_END   0x800000000000ULL
+#else
 #define OOT_PSP_AUDIO_NATIVE_PTR_START 0x08000000U
 #define OOT_PSP_AUDIO_NATIVE_PTR_END   0x0C000000U
+#endif
 
 static u8 sOotPspAudioNoteListBadLogged;
 static u8 sOotPspAudioFontLookupBadLogged;
 
 static s32 OotPspAudio_IsAlignedNativePtr(const void* ptr) {
-    u32 addr = (u32)ptr;
+    uintptr_t addr = (uintptr_t)ptr;
 
     return (addr >= OOT_PSP_AUDIO_NATIVE_PTR_START) && (addr < OOT_PSP_AUDIO_NATIVE_PTR_END) && ((addr & 3) == 0);
 }
@@ -160,7 +167,7 @@ void Audio_InitNoteSub(Note* note, NoteSubEu* sub, NoteSubAttributes* attrs) {
 void Audio_NoteSetResamplingRate(NoteSubEu* noteSubEu, f32 resamplingRateInput) {
     f32 resamplingRate = 0.0f;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     /* Preserve the original pitch ceiling before compensating for the PSP
      * source rate. At 22.05 kHz, valid N64 pitches can require nearly 6x. */
     resamplingRateInput = CLAMP_MAX(resamplingRateInput, 3.99996f * gAudioCtx.audioBufferParameters.resampleRate);
@@ -193,7 +200,7 @@ void Audio_NoteInit(Note* note) {
     AdsrSettings* settings = (layer->adsr.decayIndex == 0) ? &layer->channel->adsr : &layer->adsr;
 
     Audio_AdsrInit(&note->playbackState.adsr, settings->envelope, &note->playbackState.adsrVolScaleUnused);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     note->playbackState.adsr.action.s.envelopeBigEndian = settings->envelopeBigEndian;
 #endif
 
@@ -239,7 +246,7 @@ void Audio_ProcessNotes(void) {
         noteSubEu2 = &gAudioCtx.noteSubsEu[gAudioCtx.noteSubEuOffset + i];
         playbackState = &note->playbackState;
         if (playbackState->parentLayer != NO_LAYER) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             if (!OotPspAudio_IsSafeLayerPtr(playbackState->parentLayer)) {
                 continue;
             }
@@ -397,7 +404,7 @@ Instrument* Audio_GetInstrumentInner(s32 fontId, s32 instId) {
         return NULL;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeFontId(fontId) || (instId < 0)) {
         OotPspAudio_LogBadFontLookup("inst-range", fontId, instId, NULL);
         return NULL;
@@ -414,7 +421,7 @@ Instrument* Audio_GetInstrumentInner(s32 fontId, s32 instId) {
         return NULL;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(gAudioCtx.soundFontList[fontId].instruments)) {
         OotPspAudio_LogBadFontLookup("inst-table", fontId, instId, gAudioCtx.soundFontList[fontId].instruments);
         return NULL;
@@ -422,7 +429,7 @@ Instrument* Audio_GetInstrumentInner(s32 fontId, s32 instId) {
 #endif
 
     inst = gAudioCtx.soundFontList[fontId].instruments[instId];
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((inst != NULL) && !OotPspAudio_IsAlignedNativePtr(inst)) {
         OotPspAudio_LogBadFontLookup("inst", fontId, instId, inst);
         return NULL;
@@ -446,7 +453,7 @@ Drum* Audio_GetDrum(s32 fontId, s32 drumId) {
         return NULL;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeFontId(fontId) || (drumId < 0)) {
         OotPspAudio_LogBadFontLookup("drum-range", fontId, drumId, NULL);
         return NULL;
@@ -462,17 +469,17 @@ Drum* Audio_GetDrum(s32 fontId, s32 drumId) {
         gAudioCtx.audioErrorFlags = ((fontId << 8) + drumId) + 0x4000000;
         return NULL;
     }
-    if ((u32)gAudioCtx.soundFontList[fontId].drums < AUDIO_RELOCATED_ADDRESS_START) {
+    if ((uintptr_t)gAudioCtx.soundFontList[fontId].drums < AUDIO_RELOCATED_ADDRESS_START) {
         return NULL;
     }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(gAudioCtx.soundFontList[fontId].drums)) {
         OotPspAudio_LogBadFontLookup("drum-table", fontId, drumId, gAudioCtx.soundFontList[fontId].drums);
         return NULL;
     }
 #endif
     drum = gAudioCtx.soundFontList[fontId].drums[drumId];
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((drum != NULL) && !OotPspAudio_IsAlignedNativePtr(drum)) {
         OotPspAudio_LogBadFontLookup("drum", fontId, drumId, drum);
         return NULL;
@@ -496,7 +503,7 @@ SoundEffect* Audio_GetSoundEffect(s32 fontId, s32 sfxId) {
         return NULL;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeFontId(fontId) || (sfxId < 0)) {
         OotPspAudio_LogBadFontLookup("sfx-range", fontId, sfxId, NULL);
         return NULL;
@@ -513,11 +520,11 @@ SoundEffect* Audio_GetSoundEffect(s32 fontId, s32 sfxId) {
         return NULL;
     }
 
-    if ((u32)gAudioCtx.soundFontList[fontId].soundEffects < AUDIO_RELOCATED_ADDRESS_START) {
+    if ((uintptr_t)gAudioCtx.soundFontList[fontId].soundEffects < AUDIO_RELOCATED_ADDRESS_START) {
         return NULL;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(gAudioCtx.soundFontList[fontId].soundEffects)) {
         OotPspAudio_LogBadFontLookup("sfx-table", fontId, sfxId, gAudioCtx.soundFontList[fontId].soundEffects);
         return NULL;
@@ -884,7 +891,7 @@ void Audio_NotePoolFill(NotePool* pool, s32 count) {
  * original name: Nas_AddListHead
  */
 void Audio_AudioListPushFront(AudioListItem* list, AudioListItem* item) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(list) || !OotPspAudio_IsAlignedNativePtr(item)) {
         OotPspAudio_LogBadNoteList("push-front", list, item);
         return;
@@ -915,7 +922,7 @@ void Audio_AudioListPushFront(AudioListItem* list, AudioListItem* item) {
 void Audio_AudioListRemove(AudioListItem* item) {
     // remove 'item' from the list it's in, if any
     if (item->prev != NULL) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!OotPspAudio_IsAlignedNativePtr(item) || !OotPspAudio_IsAlignedNativePtr(item->prev) ||
             !OotPspAudio_IsAlignedNativePtr(item->next)) {
             OotPspAudio_LogBadNoteList("remove", NULL, item);

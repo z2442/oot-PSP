@@ -4,19 +4,23 @@
 #include "alignment.h"
 #include "ultra64.h"
 #include "audio.h"
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #include "oot_psp_asset_loader.h"
 #include "oot_psp_audio_backend.h"
 #include "oot_psp_audio_commands.h"
+#endif
+#if defined(TARGET_PSP)
 #include "oot_psp_me_context.h"
 #include <me-core-mapper/me-lib.h>
 #include <pspkernel.h>
+#elif defined(TARGET_PC)
+#include "oot_pc_audio_shim.h"
 #endif
 
 // DMEM Addresses for the RSP
 #define DMEM_TEMP 0x3C0
 #define DMEM_UNCOMPRESSED_NOTE 0x580
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 /* Four-part notes need a staging buffer separate from the decoder output. */
 #define DMEM_PSP_HIGH_PITCH 0x1000
 #endif
@@ -52,9 +56,16 @@ Acmd* AudioSynth_FinalResample(Acmd* cmd, NoteSynthesisState* synthState, s32 si
 
 u32 sEnvMixerOp = _SHIFTL(A_ENVMIXER, 24, 8);
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
+#if defined(TARGET_PC)
+/* PC game memory, assets and the exe image all live above 4 GiB
+ * (OOT_PC_LOW_ADDRESS_LIMIT) and below the top of user space. */
+#define OOT_PSP_AUDIO_NATIVE_PTR_START 0x100000000ULL
+#define OOT_PSP_AUDIO_NATIVE_PTR_END   0x800000000000ULL
+#else
 #define OOT_PSP_AUDIO_NATIVE_PTR_START 0x08000000U
 #define OOT_PSP_AUDIO_NATIVE_PTR_END   0x0C000000U
+#endif
 #define OOT_PSP_AUDIO_REVERB_COUNT     4
 #define OOT_PSP_AUDIO_REVERB_FRAMES    2
 #define OOT_PSP_AUDIO_REVERB_UPDATES   5
@@ -106,7 +117,7 @@ void OotPspAudioSynth_InitMe(void) {
 }
 
 static s32 OotPspAudioSynth_IsAlignedNativePtr(const void* ptr) {
-    u32 addr = (u32)ptr;
+    uintptr_t addr = (uintptr_t)ptr;
 
     return (addr >= OOT_PSP_AUDIO_NATIVE_PTR_START) && (addr < OOT_PSP_AUDIO_NATIVE_PTR_END) && ((addr & 3) == 0);
 }
@@ -400,7 +411,7 @@ u8 sNumSamplesPerWavePeriod[] = {
     WAVE_SAMPLE_COUNT / 8, // 8th harmonic
 };
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 /* Audio chunks are multiples of eight samples. The normal 22.05 and 32 kHz
  * configurations produce 21-24 envelope steps, so make those divisors
  * compile-time constants and let Allegrex use multiply-high instead of its
@@ -439,7 +450,7 @@ void AudioSynth_InitNextRingBuf(s32 chunkLen, s32 updateIndex, s32 reverbIndex) 
     s32 i;
     s32 j;
 
-#if !defined(TARGET_PSP)
+#if !defined(TARGET_PSP) && !defined(TARGET_PC)
     if (reverb->downsampleRate >= 2) {
         if (reverb->framesToIgnore == 0) {
             bufItem = &reverb->items[reverb->curFrame][updateIndex];
@@ -590,7 +601,7 @@ Acmd* AudioSynth_BuildCommandList(Acmd* cmdStart, s32* cmdCnt, s16* aiStart, s32
     return cmdP;
 }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 Acmd* AudioSynth_BuildCommandListMe(Acmd* cmdStart, s32* cmdCnt, s16* aiStart, s32 aiBufLen) {
     return AudioSynth_BuildCommandList(cmdStart, cmdCnt, aiStart, aiBufLen);
 }
@@ -665,7 +676,7 @@ void func_800DB2C0(s32 updateIndex, s32 noteIndex) {
     }
 }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 static Acmd* OotPspAudioSynth_DropBadNote(Acmd* cmd, s32 updateIndex, s32 noteIndex, NoteSubEu* noteSubEu, Note* note,
                                           const char* reason, TunedSample* tunedSample, Sample* sample) {
     if (!OotPspMe_IsWorker() && !sOotPspAudioMeLocalFlags.badSampleLogged) {
@@ -689,7 +700,7 @@ static Acmd* OotPspAudioSynth_DropBadNote(Acmd* cmd, s32 updateIndex, s32 noteIn
 Acmd* AudioSynth_LoadRingBuffer1AtTemp(Acmd* cmd, SynthesisReverb* reverb, s16 updateIndex) {
     ReverbRingBufferItem* bufItem = &reverb->items[reverb->curFrame][updateIndex];
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioReverbDownsampleCmd* pspCmd =
         OotPspAudioSynth_SetupReverbRingCmd(reverb, bufItem, updateIndex, OOT_PSP_AUDIO_REVERB_DESC_ITEMS);
 
@@ -713,7 +724,7 @@ Acmd* AudioSynth_LoadRingBuffer1AtTemp(Acmd* cmd, SynthesisReverb* reverb, s16 u
 Acmd* AudioSynth_SaveRingBuffer1AtTemp(Acmd* cmd, SynthesisReverb* reverb, s16 updateIndex) {
     ReverbRingBufferItem* bufItem = &reverb->items[reverb->curFrame][updateIndex];
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioReverbDownsampleCmd* pspCmd =
         OotPspAudioSynth_SetupReverbRingCmd(reverb, bufItem, updateIndex, OOT_PSP_AUDIO_REVERB_DESC_ITEMS);
 
@@ -997,7 +1008,7 @@ void AudioSynth_LoadFilterSize(Acmd* cmd, s32 size, void* addr) {
 Acmd* AudioSynth_LoadRingBuffer1(Acmd* cmd, s32 aiBufLen, SynthesisReverb* reverb, s16 updateIndex) {
     ReverbRingBufferItem* ringBufferItem = &reverb->items[reverb->curFrame][updateIndex];
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioReverbDownsampleCmd* pspCmd =
         OotPspAudioSynth_SetupReverbRingCmd(reverb, ringBufferItem, updateIndex, OOT_PSP_AUDIO_REVERB_DESC_ITEMS);
 
@@ -1024,7 +1035,7 @@ Acmd* AudioSynth_LoadRingBuffer1(Acmd* cmd, s32 aiBufLen, SynthesisReverb* rever
 Acmd* AudioSynth_LoadRingBuffer2(Acmd* cmd, s32 aiBufLen, SynthesisReverb* reverb, s16 updateIndex) {
     ReverbRingBufferItem* bufItem = &reverb->items2[reverb->curFrame][updateIndex];
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioReverbDownsampleCmd* pspCmd =
         OotPspAudioSynth_SetupReverbRingCmd(reverb, bufItem, updateIndex, OOT_PSP_AUDIO_REVERB_DESC_ITEMS2);
 
@@ -1106,7 +1117,7 @@ Acmd* AudioSynth_SaveReverbSamples(Acmd* cmd, SynthesisReverb* reverb, s16 updat
         if (reverb->unk_18 != 0) {
             cmd = func_800DB680(cmd, reverb, updateIndex);
         } else {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             s32 lengthA = bufItem->lengthA;
             s32 lengthB = bufItem->lengthB;
             OotPspAudioReverbDownsampleCmd* pspCmd =
@@ -1135,7 +1146,7 @@ Acmd* AudioSynth_SaveReverbSamples(Acmd* cmd, SynthesisReverb* reverb, s16 updat
 #endif
         }
     } else {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         OotPspAudioReverbDownsampleCmd* pspCmd = OotPspAudioSynth_SetupReverbDownsampleCmd(reverb, bufItem,
                                                                                            updateIndex);
 
@@ -1160,7 +1171,7 @@ Acmd* AudioSynth_SaveReverbSamples(Acmd* cmd, SynthesisReverb* reverb, s16 updat
 Acmd* AudioSynth_SaveRingBuffer2(Acmd* cmd, SynthesisReverb* reverb, s16 updateIndex) {
     ReverbRingBufferItem* bufItem = &reverb->items2[reverb->curFrame][updateIndex];
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioReverbDownsampleCmd* pspCmd =
         OotPspAudioSynth_SetupReverbRingCmd(reverb, bufItem, updateIndex, OOT_PSP_AUDIO_REVERB_DESC_ITEMS2);
 
@@ -1330,7 +1341,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
     s32 temp_v1_6;
     s16* combFilterState;
     s32 nSamplesToDecode;
-    u32 sampleAddr;
+    uintptr_t sampleAddr;
     u32 samplesLenFixedPoint;
     s32 samplesLenAdjusted; // seems to be used as both bytes and numSamples?
     s32 nSamplesProcessed;
@@ -1392,7 +1403,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
 
     resamplingRateFixedPoint = noteSubEu->resamplingRateFixedPoint;
     nParts = noteSubEu->bitField1.hasTwoParts + 1;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (noteSubEu->bitField0.hasFourParts) {
         nParts = 4;
     }
@@ -1400,7 +1411,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
     samplesLenFixedPoint = (resamplingRateFixedPoint * aiBufLen * 2) + synthState->samplePosFrac;
     numSamplesToLoad = samplesLenFixedPoint >> 16;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (numSamplesToLoad == 0) {
         skipBytes = 0;
     }
@@ -1427,7 +1438,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
         synthState->samplePosInt += numSamplesToLoad;
     } else {
         tunedSample = noteSubEu->tunedSample;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if ((tunedSample == NULL) || !OotPspAudioSynth_IsAlignedNativePtr(tunedSample)) {
             return OotPspAudioSynth_DropBadNote(cmd, updateIndex, noteIndex, noteSubEu, note, "tuned", tunedSample,
                                                 NULL);
@@ -1439,7 +1450,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
 #endif
         sample = tunedSample->sample;
         loopInfo = sample->loop;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         if (!OotPspAudioSynth_IsAlignedNativePtr(loopInfo) || (sample->codec > CODEC_S16) ||
             (((sample->codec == CODEC_ADPCM) || (sample->codec == CODEC_SMALL_ADPCM)) &&
              !OotPspAudioSynth_IsAlignedNativePtr(sample->book))) {
@@ -1454,7 +1465,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
                                                ((u32)updateIndex << 8) | sample->codec);
         }
 #endif
-        sampleAddr = (u32)sample->sampleAddr;
+        sampleAddr = (uintptr_t)sample->sampleAddr;
         resampledTempLen = 0;
 
         for (curPart = 0; curPart < nParts; curPart++) {
@@ -1463,7 +1474,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
 
             if (nParts == 1) {
                 samplesLenAdjusted = numSamplesToLoad;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             } else if (nParts == 4) {
                 /* Each part must end on the same four-sample decimation phase.
                  * Distribute the remainder without changing source consumption. */
@@ -1494,7 +1505,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
                     if (1) {}
                     if (1) {}
                     nEntries = SAMPLES_PER_FRAME * sample->book->header.order * sample->book->header.numPredictors;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if (!OotPspMe_IsWorker() &&
                         OotPsp_IsLoadedNativeExternalAssetRange(gAudioCtx.curLoadedBook, nEntries)) {
                         aOotPspAudioLoadAdpcmCached(cmd++, nEntries, gAudioCtx.curLoadedBook);
@@ -1595,7 +1606,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
                     } else if (sample->medium == MEDIUM_UNK) {
                         return cmd;
                     } else {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                         if (OotPspMe_IsWorker()) {
                             return OotPspAudioSynth_DropBadNote(cmd, updateIndex, noteIndex, noteSubEu,
                                                                &gAudioCtx.notes[noteIndex], "ME nonresident sample",
@@ -1611,10 +1622,10 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
                         return cmd;
                     }
 
-                    sampleDataStartPad = (u32)sampleData & 0xF;
+                    sampleDataStartPad = (uintptr_t)sampleData & 0xF;
                     aligned = ALIGN16((nFramesToDecode * frameSize) + SAMPLES_PER_FRAME);
                     addr = DMEM_COMPRESSED_ADPCM_DATA - aligned;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                     if ((sample->medium == MEDIUM_RAM) && OotPspAudioSynth_CanCacheSampleSpan(
                                                               sampleData - sampleDataStartPad, aligned)) {
                         aOotPspAudioLoadSampleCached(cmd++, sampleData - sampleDataStartPad, addr, aligned);
@@ -1716,7 +1727,7 @@ Acmd* AudioSynth_ProcessNote(s32 noteIndex, NoteSubEu* noteSubEu, NoteSynthesisS
             }
 
             switch (nParts) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 case 4:
                     /* Decimate twice, then append to PSP-only scratch DMEM.
                      * Staging beside DMEM_TEMP would let the next decode
@@ -1870,7 +1881,7 @@ Acmd* AudioSynth_ProcessEnvelope(Acmd* cmd, NoteSubEu* noteSubEu, NoteSynthesisS
     s16 sourceReverbVol;
     u16 targetVolRight;
     s32 pad;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     s32 rampSteps = aiBufLen >> 3;
 #endif
 
@@ -1883,7 +1894,7 @@ Acmd* AudioSynth_ProcessEnvelope(Acmd* cmd, NoteSubEu* noteSubEu, NoteSynthesisS
     targetVolRight <<= 4;
 
     if (targetVolLeft != curVolLeft) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         rampLeft = OotPspAudioSynth_DivideEnvelopeRamp(targetVolLeft - curVolLeft, rampSteps);
 #else
         rampLeft = (targetVolLeft - curVolLeft) / (aiBufLen >> 3);
@@ -1892,7 +1903,7 @@ Acmd* AudioSynth_ProcessEnvelope(Acmd* cmd, NoteSubEu* noteSubEu, NoteSynthesisS
         rampLeft = 0;
     }
     if (targetVolRight != curVolRight) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         rampRight = OotPspAudioSynth_DivideEnvelopeRamp(targetVolRight - curVolRight, rampSteps);
 #else
         rampRight = (targetVolRight - curVolRight) / (aiBufLen >> 3);
@@ -1905,7 +1916,7 @@ Acmd* AudioSynth_ProcessEnvelope(Acmd* cmd, NoteSubEu* noteSubEu, NoteSynthesisS
     phi_t1 = sourceReverbVol & 0x7F;
 
     if (sourceReverbVol != reverbVol) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         rampReverb = OotPspAudioSynth_DivideEnvelopeRamp(((reverbVol & 0x7F) - phi_t1) << 9, rampSteps);
 #else
         rampReverb = (((reverbVol & 0x7F) - phi_t1) << 9) / (aiBufLen >> 3);
@@ -1915,7 +1926,7 @@ Acmd* AudioSynth_ProcessEnvelope(Acmd* cmd, NoteSubEu* noteSubEu, NoteSynthesisS
         rampReverb = 0;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     synthState->curVolLeft = curVolLeft + (rampLeft * rampSteps);
     synthState->curVolRight = curVolRight + (rampRight * rampSteps);
 #else

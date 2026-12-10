@@ -9,7 +9,7 @@
 #include "terminal.h"
 #include "translation.h"
 #include "play_state.h"
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_renderer.h"
 #endif
 
@@ -23,7 +23,7 @@ extern void KaleidoScope_Update(PlayState* play);
 extern void KaleidoScope_Draw(PlayState* play);
 
 static void KaleidoScopeCall_RequestPauseBg(void) {
-#if PLATFORM_PSP
+#if PLATFORM_PSP || PLATFORM_PC
     OotPspRenderer_SetPauseBackgroundActive(true);
     OotPspRenderer_RequestPauseBackground();
     R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_READY;

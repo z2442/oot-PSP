@@ -10,7 +10,7 @@
 #include "ultra64.h"
 #include "versions.h"
 #include "audio.h"
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #include "oot_psp_asset_loader.h"
 #endif
 
@@ -19,7 +19,7 @@
 #define ASYNC_TBLTYPE(v) ((u8)(v >> 16))
 #define ASYNC_ID(v) ((u8)(v >> 8))
 #define ASYNC_LOAD_STATUS(v) ((u8)(v >> 0))
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #define AUDIOLOAD_SYNC_DMA_CHUNK_SIZE 0x4000
 #else
 #define AUDIOLOAD_SYNC_DMA_CHUNK_SIZE 0x400
@@ -32,11 +32,20 @@ typedef enum SlowLoadState {
     /* 3 */ SLOW_LOAD_STATE_DONE
 } SlowLoadState;
 
+#if defined(TARGET_PC)
+/* Sample bank bases can be host pointers into the resident asset image. */
+typedef uintptr_t AudioLoadAddr;
+typedef uintptr_t AudioLoadBaseAddr;
+#else
+typedef u32 AudioLoadAddr;
+typedef s32 AudioLoadBaseAddr;
+#endif
+
 typedef struct SampleBankRelocInfo {
     /* 0x00 */ s32 sampleBankId1;
     /* 0x04 */ s32 sampleBankId2;
-    /* 0x08 */ s32 baseAddr1;
-    /* 0x0C */ s32 baseAddr2;
+    /* 0x08 */ AudioLoadBaseAddr baseAddr1;
+    /* 0x0C */ AudioLoadBaseAddr baseAddr2;
     /* 0x10 */ u32 medium1;
     /* 0x14 */ u32 medium2;
 } SampleBankRelocInfo; // size = 0x18
@@ -55,7 +64,7 @@ void AudioLoad_RelocateFontAndPreloadSamples(s32 fontId, SoundFontData* fontData
                                              s32 isAsync);
 void AudioLoad_RelocateSample(TunedSample* tunedSample, SoundFontData* fontData, SampleBankRelocInfo* sampleBankReloc);
 void AudioLoad_DiscardFont(s32 fontId);
-u32 AudioLoad_TrySyncLoadSampleBank(u32 sampleBankId, u32* outMedium, s32 noLoad);
+AudioLoadAddr AudioLoad_TrySyncLoadSampleBank(u32 sampleBankId, u32* outMedium, s32 noLoad);
 void* AudioLoad_SyncLoad(u32 tableType, u32 id, s32* didAllocate);
 u32 AudioLoad_GetRealTableIndex(s32 tableType, u32 id);
 void* AudioLoad_SearchCaches(s32 tableType, s32 id);
@@ -90,9 +99,16 @@ void* sUnusedHandler = NULL;
 
 s32 gAudioContextInitialized = false;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
+#if defined(TARGET_PC)
+/* PC game memory, assets and the exe image all live above 4 GiB
+ * (OOT_PC_LOW_ADDRESS_LIMIT) and below the top of user space. */
+#define OOT_PSP_AUDIO_NATIVE_PTR_START 0x100000000ULL
+#define OOT_PSP_AUDIO_NATIVE_PTR_END   0x800000000000ULL
+#else
 #define OOT_PSP_AUDIO_NATIVE_PTR_START 0x08000000U
 #define OOT_PSP_AUDIO_NATIVE_PTR_END   0x0C000000U
+#endif
 #define OOT_PSP_AUDIO_SWAP_CACHE_SIZE 4096
 
 static void* sOotPspAudioSwapCache[OOT_PSP_AUDIO_SWAP_CACHE_SIZE];
@@ -100,7 +116,7 @@ static u32 sOotPspAudioSwapCacheCount;
 static u8 sOotPspAudioBadSampleLookupLogged;
 
 static s32 OotPspAudio_IsAlignedNativePtr(const void* ptr) {
-    u32 addr = (u32)ptr;
+    uintptr_t addr = (uintptr_t)ptr;
 
     return (addr >= OOT_PSP_AUDIO_NATIVE_PTR_START) && (addr < OOT_PSP_AUDIO_NATIVE_PTR_END) && ((addr & 3) == 0);
 }
@@ -263,6 +279,7 @@ static void OotPspAudio_SwapBook(AdpcmBook* book) {
     }
 }
 
+#if !defined(TARGET_PC)
 static void OotPspAudio_SwapSample(Sample* sample) {
     u32 packed;
 
@@ -301,6 +318,7 @@ static void OotPspAudio_SwapInstrument(Instrument* inst) {
     OotPspAudio_SwapTunedSample(&inst->normalPitchTunedSample);
     OotPspAudio_SwapTunedSample(&inst->highPitchTunedSample);
 }
+#endif
 #endif
 
 /**
@@ -513,7 +531,7 @@ void AudioLoad_InitSampleDmaBuffers(s32 numNotes) {
 s32 AudioLoad_IsFontLoadComplete(s32 fontId) {
     if (fontId == 0xFF) {
         return true;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     } else if ((fontId < 0) || (fontId >= 0x30) || !OotPspAudio_IsAlignedNativePtr(gAudioCtx.soundFontTable) ||
                ((u32)fontId >= (u32)gAudioCtx.soundFontTable->header.numEntries)) {
         return false;
@@ -533,7 +551,7 @@ s32 AudioLoad_IsFontLoadComplete(s32 fontId) {
 s32 AudioLoad_IsSeqLoadComplete(s32 seqId) {
     if (seqId == 0xFF) {
         return true;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     } else if ((seqId < 0) || (seqId >= 0x80) || !OotPspAudio_IsAlignedNativePtr(gAudioCtx.sequenceTable) ||
                ((u32)seqId >= (u32)gAudioCtx.sequenceTable->header.numEntries)) {
         return false;
@@ -553,7 +571,7 @@ s32 AudioLoad_IsSeqLoadComplete(s32 seqId) {
 s32 AudioLoad_IsSampleLoadComplete(s32 sampleBankId) {
     if (sampleBankId == 0xFF) {
         return true;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     } else if ((sampleBankId < 0) || (sampleBankId >= 0x30) ||
                !OotPspAudio_IsAlignedNativePtr(gAudioCtx.sampleBankTable) ||
                ((u32)sampleBankId >= (u32)gAudioCtx.sampleBankTable->header.numEntries)) {
@@ -573,7 +591,7 @@ s32 AudioLoad_IsSampleLoadComplete(s32 sampleBankId) {
  * original name: Nas_WriteIDbank
  */
 void AudioLoad_SetFontLoadStatus(s32 fontId, s32 loadStatus) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((fontId < 0) || (fontId >= 0x30)) {
         return;
     }
@@ -587,7 +605,7 @@ void AudioLoad_SetFontLoadStatus(s32 fontId, s32 loadStatus) {
  * original name: Nas_WriteIDseq
  */
 void AudioLoad_SetSeqLoadStatus(s32 seqId, s32 loadStatus) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((seqId < 0) || (seqId >= 0x80)) {
         return;
     }
@@ -601,7 +619,7 @@ void AudioLoad_SetSeqLoadStatus(s32 seqId, s32 loadStatus) {
  * original name: Nas_WriteIDwave
  */
 void AudioLoad_SetSampleFontLoadStatusAndApplyCaches(s32 sampleBankId, s32 loadStatus) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((sampleBankId < 0) || (sampleBankId >= 0x30)) {
         return;
     }
@@ -622,7 +640,7 @@ void AudioLoad_SetSampleFontLoadStatusAndApplyCaches(s32 sampleBankId, s32 loadS
  * original name: Nas_WriteIDwaveOnly
  */
 void AudioLoad_SetSampleFontLoadStatus(s32 sampleBankId, s32 loadStatus) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((sampleBankId < 0) || (sampleBankId >= 0x30)) {
         return;
     }
@@ -713,14 +731,14 @@ s32 AudioLoad_SyncLoadSample(Sample* sample, s32 fontId) {
             }
 
             if (sample->medium == MEDIUM_UNK) {
-                AudioLoad_SyncDmaUnkMedium((u32)sample->sampleAddr, sampleAddr, sample->size,
+                AudioLoad_SyncDmaUnkMedium((u32)(uintptr_t)sample->sampleAddr, sampleAddr, sample->size,
                                            gAudioCtx.sampleBankTable->header.unkMediumParam);
             } else {
-                AudioLoad_SyncDma((u32)sample->sampleAddr, sampleAddr, sample->size, sample->medium);
+                AudioLoad_SyncDma((u32)(uintptr_t)sample->sampleAddr, sampleAddr, sample->size, sample->medium);
             }
             sample->medium = MEDIUM_RAM;
             sample->sampleAddr = sampleAddr;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudioSynth_PublishMeAssetRange(sample, sizeof(*sample));
 #endif
         }
@@ -933,26 +951,26 @@ u8* AudioLoad_SyncLoadSeq(s32 seqId) {
 /**
  * original name: __Load_Wave_Check
  */
-u32 AudioLoad_GetSampleBank(u32 sampleBankId, u32* outMedium) {
+AudioLoadAddr AudioLoad_GetSampleBank(u32 sampleBankId, u32* outMedium) {
     return AudioLoad_TrySyncLoadSampleBank(sampleBankId, outMedium, true);
 }
 
 /**
  * original name: __Load_Wave
  */
-u32 AudioLoad_TrySyncLoadSampleBank(u32 sampleBankId, u32* outMedium, s32 noLoad) {
+AudioLoadAddr AudioLoad_TrySyncLoadSampleBank(u32 sampleBankId, u32* outMedium, s32 noLoad) {
     void* ramAddr;
     AudioTable* sampleBankTable;
     u32 realTableId = AudioLoad_GetRealTableIndex(SAMPLE_TABLE, sampleBankId);
     s8 cachePolicy;
 
     sampleBankTable = AudioLoad_GetLoadTable(SAMPLE_TABLE);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     ramAddr = OotPspAudio_GetResidentSampleBank(realTableId);
     if (ramAddr != NULL) {
         AudioLoad_SetSampleFontLoadStatus(realTableId, LOAD_STATUS_COMPLETE);
         *outMedium = MEDIUM_RAM;
-        return (u32)ramAddr;
+        return (AudioLoadAddr)ramAddr;
     }
 #endif
     ramAddr = AudioLoad_SearchCaches(SAMPLE_TABLE, realTableId);
@@ -961,7 +979,7 @@ u32 AudioLoad_TrySyncLoadSampleBank(u32 sampleBankId, u32* outMedium, s32 noLoad
             AudioLoad_SetSampleFontLoadStatus(realTableId, LOAD_STATUS_COMPLETE);
         }
         *outMedium = MEDIUM_RAM;
-        return (u32)ramAddr;
+        return (AudioLoadAddr)ramAddr;
     }
 
     cachePolicy = sampleBankTable->entries[sampleBankId].cachePolicy;
@@ -973,7 +991,7 @@ u32 AudioLoad_TrySyncLoadSampleBank(u32 sampleBankId, u32* outMedium, s32 noLoad
     ramAddr = AudioLoad_SyncLoad(SAMPLE_TABLE, sampleBankId, &noLoad);
     if (ramAddr != NULL) {
         *outMedium = MEDIUM_RAM;
-        return (u32)ramAddr;
+        return (AudioLoadAddr)ramAddr;
     }
 
     *outMedium = sampleBankTable->entries[sampleBankId].medium;
@@ -1115,7 +1133,7 @@ void* AudioLoad_SyncLoad(u32 tableType, u32 id, s32* didAllocate) {
 u32 AudioLoad_GetRealTableIndex(s32 tableType, u32 id) {
     AudioTable* table = AudioLoad_GetLoadTable(tableType);
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsAlignedNativePtr(table) || (id >= (u32)table->header.numEntries)) {
         return id;
     }
@@ -1184,6 +1202,276 @@ AudioTable* AudioLoad_GetLoadTable(s32 tableType) {
  * @param fontDataStartAddr ram address of raw soundfont binary loaded into cache
  * @param sampleBankReloc information on the sampleBank containing raw audio samples
  */
+#if defined(TARGET_PC)
+/*
+ * 64-bit PC: Drum, Instrument, TunedSample and Sample hold 8-byte pointers, so
+ * the 32-bit big-endian ROM layout cannot be relocated in place as on N64/PSP.
+ * Parse it and build native structures in a per-font arena instead. Shared
+ * drums, instruments and samples stay shared through an offset map. Envelopes,
+ * ADPCM loops and books contain no pointers; they stay in the loaded font data
+ * and are byte-swapped in place exactly as on the PSP.
+ */
+void* OotPcAudio_GetFontArena(s32 fontId, size_t size);
+
+typedef struct OotPcFontRelocEntry {
+    u32 offset;
+    void* native;
+} OotPcFontRelocEntry;
+
+typedef struct OotPcFontReloc {
+    u8* raw;
+    u8* arenaPos;
+    u8* arenaEnd;
+    OotPcFontRelocEntry* map;
+    u32 mapCount;
+    u32 mapCapacity;
+    SampleBankRelocInfo* sampleBankReloc;
+} OotPcFontReloc;
+
+static void* OotPcFontReloc_Alloc(OotPcFontReloc* reloc, size_t size) {
+    u8* ptr = reloc->arenaPos;
+
+    size = (size + 7) & ~(size_t)7;
+    if (size > (size_t)(reloc->arenaEnd - ptr)) {
+        return NULL;
+    }
+    reloc->arenaPos += size;
+    return ptr;
+}
+
+static void* OotPcFontReloc_Find(OotPcFontReloc* reloc, u32 offset) {
+    u32 i;
+
+    for (i = 0; i < reloc->mapCount; i++) {
+        if (reloc->map[i].offset == offset) {
+            return reloc->map[i].native;
+        }
+    }
+    return NULL;
+}
+
+static void OotPcFontReloc_Add(OotPcFontReloc* reloc, u32 offset, void* native) {
+    if (reloc->mapCount < reloc->mapCapacity) {
+        reloc->map[reloc->mapCount].offset = offset;
+        reloc->map[reloc->mapCount].native = native;
+        reloc->mapCount++;
+    }
+}
+
+static f32 OotPcFontReloc_ReadF32(const u8* src) {
+    union {
+        u32 u;
+        f32 f;
+    } bits;
+
+    bits.u = OotPspAudio_ReadBE32(src);
+    return bits.f;
+}
+
+static EnvelopePoint* OotPcFontReloc_Envelope(OotPcFontReloc* reloc, u32 offset) {
+    EnvelopePoint* envelope = (EnvelopePoint*)(reloc->raw + offset);
+
+    if (offset != 0) {
+        OotPspAudio_SwapEnvelope(envelope);
+    }
+    return envelope;
+}
+
+static Sample* OotPcFontReloc_Sample(OotPcFontReloc* reloc, u32 offset) {
+    SampleBankRelocInfo* sampleBankReloc = reloc->sampleBankReloc;
+    const u8* src = reloc->raw + offset;
+    Sample* sample;
+    u32 packed;
+    u32 loopOffset;
+    u32 bookOffset;
+    uintptr_t addr;
+
+    if (offset == 0) {
+        return NULL;
+    }
+    sample = OotPcFontReloc_Find(reloc, offset);
+    if (sample != NULL) {
+        return sample;
+    }
+    sample = OotPcFontReloc_Alloc(reloc, sizeof(Sample));
+    if (sample == NULL) {
+        return NULL;
+    }
+    OotPcFontReloc_Add(reloc, offset, sample);
+
+    packed = OotPspAudio_ReadBE32(src);
+    sample->codec = (packed >> 28) & 0xF;
+    sample->medium = (packed >> 26) & 3;
+    sample->unk_bit26 = (packed >> 25) & 1;
+    sample->isRelocated = false;
+    sample->size = packed & 0xFFFFFF;
+    addr = OotPspAudio_ReadBE32(src + 4);
+    loopOffset = OotPspAudio_ReadBE32(src + 8);
+    bookOffset = OotPspAudio_ReadBE32(src + 12);
+    sample->sampleAddr = (u8*)addr;
+    sample->loop = NULL;
+    sample->book = NULL;
+
+    if (sample->size == 0) {
+        return sample;
+    }
+    if (loopOffset != 0) {
+        sample->loop = (AdpcmLoop*)(reloc->raw + loopOffset);
+        OotPspAudio_SwapLoop(sample->loop);
+    }
+    if (bookOffset != 0) {
+        sample->book = (AdpcmBook*)(reloc->raw + bookOffset);
+        OotPspAudio_SwapBook(sample->book);
+    }
+
+    // Same medium resolution as AudioLoad_RelocateSample.
+    switch (sample->medium) {
+        case 0:
+            sample->sampleAddr = (u8*)(sampleBankReloc->baseAddr1 + addr);
+            sample->medium = sampleBankReloc->medium1;
+            break;
+
+        case 1:
+            sample->sampleAddr = (u8*)(sampleBankReloc->baseAddr2 + addr);
+            sample->medium = sampleBankReloc->medium2;
+            break;
+
+        case 2:
+        case 3:
+            break;
+    }
+
+    sample->isRelocated = true;
+
+    if (sample->unk_bit26 && (sample->medium != MEDIUM_RAM)) {
+        gAudioCtx.usedSamples[gAudioCtx.numUsedSamples++] = sample;
+    }
+    return sample;
+}
+
+static void OotPcFontReloc_TunedSample(OotPcFontReloc* reloc, TunedSample* tunedSample, const u8* src,
+                                       s32 relocate) {
+    tunedSample->sample = relocate ? OotPcFontReloc_Sample(reloc, OotPspAudio_ReadBE32(src)) : NULL;
+    tunedSample->tuning = OotPcFontReloc_ReadF32(src + 4);
+}
+
+static Drum* OotPcFontReloc_Drum(OotPcFontReloc* reloc, u32 offset) {
+    const u8* src = reloc->raw + offset;
+    Drum* drum = OotPcFontReloc_Find(reloc, offset);
+
+    if (drum != NULL) {
+        return drum;
+    }
+    drum = OotPcFontReloc_Alloc(reloc, sizeof(Drum));
+    if (drum == NULL) {
+        return NULL;
+    }
+    OotPcFontReloc_Add(reloc, offset, drum);
+    drum->adsrDecayIndex = src[0];
+    drum->pan = src[1];
+    OotPcFontReloc_TunedSample(reloc, &drum->tunedSample, src + 4, true);
+    drum->envelope = OotPcFontReloc_Envelope(reloc, OotPspAudio_ReadBE32(src + 0xC));
+    drum->isRelocated = true;
+    return drum;
+}
+
+static Instrument* OotPcFontReloc_Instrument(OotPcFontReloc* reloc, u32 offset) {
+    const u8* src = reloc->raw + offset;
+    Instrument* inst = OotPcFontReloc_Find(reloc, offset);
+
+    if (inst != NULL) {
+        return inst;
+    }
+    inst = OotPcFontReloc_Alloc(reloc, sizeof(Instrument));
+    if (inst == NULL) {
+        return NULL;
+    }
+    OotPcFontReloc_Add(reloc, offset, inst);
+    inst->normalRangeLo = src[1];
+    inst->normalRangeHi = src[2];
+    inst->adsrDecayIndex = src[3];
+    inst->envelope = OotPcFontReloc_Envelope(reloc, OotPspAudio_ReadBE32(src + 4));
+    // As in the ROM path, the low and high samples exist only for split ranges.
+    OotPcFontReloc_TunedSample(reloc, &inst->lowPitchTunedSample, src + 0x8, inst->normalRangeLo != 0);
+    OotPcFontReloc_TunedSample(reloc, &inst->normalPitchTunedSample, src + 0x10, true);
+    OotPcFontReloc_TunedSample(reloc, &inst->highPitchTunedSample, src + 0x18, inst->normalRangeHi != 0x7F);
+    inst->isRelocated = true;
+    return inst;
+}
+
+void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, SampleBankRelocInfo* sampleBankReloc) {
+    SoundFont* font = &gAudioCtx.soundFontList[fontId];
+    s32 numDrums = font->numDrums;
+    s32 numInstruments = font->numInstruments;
+    s32 numSfx = font->numSfx;
+    s32 numRelocInstruments = numInstruments > 126 ? 126 : numInstruments;
+    u32 maxObjects = numDrums + numInstruments + numSfx + 3 * numInstruments + numDrums;
+    u8* raw = fontDataStartAddr;
+    OotPcFontReloc reloc;
+    Drum** drums = NULL;
+    Instrument** instruments;
+    SoundEffect* soundEffects = NULL;
+    size_t size;
+    u8* arena;
+    u32 listOffset;
+    s32 i;
+
+    OotPspAudio_ResetSwapCache();
+
+    size = (numDrums + numInstruments) * sizeof(void*) + numSfx * sizeof(SoundEffect) +
+           numDrums * sizeof(Drum) + numInstruments * sizeof(Instrument) +
+           (numDrums + numSfx + 3 * numInstruments) * sizeof(Sample) + maxObjects * sizeof(OotPcFontRelocEntry) +
+           (maxObjects + 8) * 8;
+    arena = OotPcAudio_GetFontArena(fontId, size);
+    if (arena == NULL) {
+        font->drums = NULL;
+        font->soundEffects = NULL;
+        font->instruments = NULL;
+        return;
+    }
+
+    reloc.raw = raw;
+    reloc.arenaPos = arena;
+    reloc.arenaEnd = arena + size;
+    reloc.mapCount = 0;
+    reloc.mapCapacity = maxObjects;
+    reloc.map = OotPcFontReloc_Alloc(&reloc, maxObjects * sizeof(OotPcFontRelocEntry));
+    reloc.sampleBankReloc = sampleBankReloc;
+
+    instruments = OotPcFontReloc_Alloc(&reloc, numInstruments * sizeof(Instrument*));
+
+    // The first word is the offset of the drum offset list.
+    listOffset = OotPspAudio_ReadBE32(raw + 0);
+    if ((listOffset != 0) && (numDrums != 0)) {
+        drums = OotPcFontReloc_Alloc(&reloc, numDrums * sizeof(Drum*));
+        for (i = 0; i < numDrums; i++) {
+            u32 drumOffset = OotPspAudio_ReadBE32(raw + listOffset + i * 4);
+
+            drums[i] = (drumOffset != 0) ? OotPcFontReloc_Drum(&reloc, drumOffset) : NULL;
+        }
+    }
+
+    // The second word is the offset of the sound effect array.
+    listOffset = OotPspAudio_ReadBE32(raw + 4);
+    if ((listOffset != 0) && (numSfx != 0)) {
+        soundEffects = OotPcFontReloc_Alloc(&reloc, numSfx * sizeof(SoundEffect));
+        for (i = 0; i < numSfx; i++) {
+            OotPcFontReloc_TunedSample(&reloc, &soundEffects[i].tunedSample, raw + listOffset + i * 8, true);
+        }
+    }
+
+    // Instrument offsets follow, from the third word.
+    for (i = 0; i < numRelocInstruments; i++) {
+        u32 instOffset = OotPspAudio_ReadBE32(raw + 8 + i * 4);
+
+        instruments[i] = (instOffset != 0) ? OotPcFontReloc_Instrument(&reloc, instOffset) : NULL;
+    }
+
+    font->drums = drums;
+    font->soundEffects = soundEffects;
+    font->instruments = instruments;
+}
+#else
 void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, SampleBankRelocInfo* sampleBankReloc) {
     u32 soundOffset;     // Relative offset from the beginning of fontData directly to the tunedSample/envelope
     u32 soundListOffset; // Relative offset from the beginning of fontData to the list of soundOffsets/sfxs
@@ -1196,7 +1484,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
     s32 numSfx = gAudioCtx.soundFontList[fontId].numSfx;
     u32* fontData = (u32*)fontDataStartAddr;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudio_ResetSwapCache();
 #endif
 
@@ -1207,7 +1495,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
 
     // The first u32 in fontData is an offset to a list of offsets to the drums
     soundListOffset =
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         OotPspAudio_Bswap32(fontData[0]);
 #else
         fontData[0];
@@ -1222,7 +1510,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
         for (i = 0; i < numDrums; i++) {
             // Get the i'th drum offset
             soundOffset =
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 OotPspAudio_ReadBE32(&((u32*)fontData[0])[i]);
 #else
                 (u32)((Drum**)fontData[0])[i];
@@ -1241,14 +1529,14 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
                 continue;
             }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudio_SwapDrum(drum);
 #endif
             AudioLoad_RelocateSample(&drum->tunedSample, fontDataStartAddr, sampleBankReloc);
 
             soundOffset = (u32)drum->envelope;
             drum->envelope = (EnvelopePoint*)RELOC_TO_RAM(soundOffset);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudio_SwapEnvelope(drum->envelope);
 #endif
 
@@ -1260,7 +1548,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
 
     // The second u32 in fontData is an offset to the first sound effect entry
     soundListOffset =
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         OotPspAudio_Bswap32(fontData[1]);
 #else
         fontData[1];
@@ -1276,7 +1564,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
             // Get a pointer to the i'th sound effect
             soundOffset = (u32)(((SoundEffect*)fontData[1]) + i);
             soundEffect = (SoundEffect*)soundOffset;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudio_SwapSoundEffect(soundEffect);
 #endif
 
@@ -1302,7 +1590,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
     for (i = 2; i <= 2 + numInstruments - 1; i++) {
         // Some instrument data entries are empty, represented by an offset of 0 in the list of instrument offsets
         soundOffset =
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudio_Bswap32(fontData[i]);
 #else
             fontData[i];
@@ -1313,7 +1601,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
 
             // The instrument may be in the list multiple times and already relocated
             if (!inst->isRelocated) {
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 OotPspAudio_SwapInstrument(inst);
 #endif
                 // Some instruments have a different sample for low pitches
@@ -1331,7 +1619,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
 
                 soundOffset = (u32)inst->envelope;
                 inst->envelope = (EnvelopePoint*)RELOC_TO_RAM(soundOffset);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 OotPspAudio_SwapEnvelope(inst->envelope);
 #endif
 
@@ -1347,6 +1635,7 @@ void AudioLoad_RelocateFont(s32 fontId, SoundFontData* fontDataStartAddr, Sample
     gAudioCtx.soundFontList[fontId].soundEffects = (SoundEffect*)fontData[1];
     gAudioCtx.soundFontList[fontId].instruments = (Instrument**)(fontData + 2);
 }
+#endif
 
 /**
  * original name: Nas_FastCopy
@@ -1471,7 +1760,7 @@ void* AudioLoad_AsyncLoadInner(s32 tableType, s32 id, s32 nChunks, s32 retData, 
             break;
     }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (tableType == SAMPLE_TABLE) {
         ramAddr = OotPspAudio_GetResidentSampleBank(realId);
         if (ramAddr != NULL) {
@@ -1713,9 +2002,9 @@ void AudioLoad_Init(void* heap, u32 heapSize) {
     AudioHeap_ResetStep();
 
     // Initialize audio tables
-    AudioLoad_InitTable(gAudioCtx.sequenceTable, (u32)_AudioseqSegmentRomStart, 0);
-    AudioLoad_InitTable(gAudioCtx.soundFontTable, (u32)_AudiobankSegmentRomStart, 0);
-    AudioLoad_InitTable(gAudioCtx.sampleBankTable, (u32)_AudiotableSegmentRomStart, 0);
+    AudioLoad_InitTable(gAudioCtx.sequenceTable, (u32)(uintptr_t)_AudioseqSegmentRomStart, 0);
+    AudioLoad_InitTable(gAudioCtx.soundFontTable, (u32)(uintptr_t)_AudiobankSegmentRomStart, 0);
+    AudioLoad_InitTable(gAudioCtx.sampleBankTable, (u32)(uintptr_t)_AudiotableSegmentRomStart, 0);
     numFonts = gAudioCtx.soundFontTable->header.numEntries;
     gAudioCtx.soundFontList = AudioHeap_Alloc(&gAudioCtx.initPool, numFonts * sizeof(SoundFont));
 
@@ -1748,7 +2037,7 @@ s32 AudioLoad_SlowLoadSample(s32 fontId, s32 instId, s8* status) {
     Sample* sample;
     AudioSlowLoad* slowLoad;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (instId < 0) {
         OotPspAudio_LogBadSampleLookup(fontId, instId);
         *status = 0;
@@ -1761,7 +2050,7 @@ s32 AudioLoad_SlowLoadSample(s32 fontId, s32 instId, s8* status) {
         *status = 0;
         return -1;
     }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSlowLoadSample(sample)) {
         OotPspAudio_LogBadSamplePtr(fontId, instId, sample);
         *status = 0;
@@ -1797,7 +2086,7 @@ s32 AudioLoad_SlowLoadSample(s32 fontId, s32 instId, s8* status) {
     slowLoad->state = SLOW_LOAD_STATE_START;
     slowLoad->bytesRemaining = ALIGN16(sample->size);
     slowLoad->ramAddr = slowLoad->curRamAddr;
-    slowLoad->curDevAddr = (u32)sample->sampleAddr;
+    slowLoad->curDevAddr = (u32)(uintptr_t)sample->sampleAddr;
     slowLoad->medium = sample->medium;
     slowLoad->seqOrFontId = fontId;
     slowLoad->instId = instId;
@@ -1815,7 +2104,7 @@ s32 AudioLoad_SlowLoadSample(s32 fontId, s32 instId, s8* status) {
 Sample* AudioLoad_GetFontSample(s32 fontId, s32 instId) {
     Sample* sample;
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (instId < 0) {
         OotPspAudio_LogBadSampleLookup(fontId, instId);
         return NULL;
@@ -1844,7 +2133,7 @@ Sample* AudioLoad_GetFontSample(s32 fontId, s32 instId) {
         }
         sample = soundEffect->tunedSample.sample;
     }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if ((sample != NULL) && !OotPspAudio_IsSafeSamplePtr(sample)) {
         OotPspAudio_LogBadSamplePtr(fontId, instId, sample);
         return NULL;
@@ -1870,7 +2159,7 @@ void AudioLoad_FinishSlowLoad(AudioSlowLoad* slowLoad) {
     if (sample == NULL) {
         return;
     }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     if (!OotPspAudio_IsSafeSlowLoadSample(sample)) {
         OotPspAudio_LogBadSamplePtr(slowLoad->seqOrFontId, slowLoad->instId, sample);
         return;
@@ -1880,7 +2169,7 @@ void AudioLoad_FinishSlowLoad(AudioSlowLoad* slowLoad) {
     slowLoad->sample = *sample;
     sample->sampleAddr = slowLoad->ramAddr;
     sample->medium = MEDIUM_RAM;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     OotPspAudioSynth_PublishMeAssetRange(sample, sizeof(*sample));
 #endif
 }
@@ -2233,6 +2522,7 @@ void AudioLoad_AsyncDmaUnkMedium(u32 devAddr, void* ramAddr, u32 size, s16 arg3)
  * @param fontData ram address of raw soundfont binary loaded into cache
  * @param sampleBankReloc information on the sampleBank containing raw audio samples
  */
+#if !defined(TARGET_PC)
 void AudioLoad_RelocateSample(TunedSample* tunedSample, SoundFontData* fontData, SampleBankRelocInfo* sampleBankReloc) {
     Sample* sample;
     void* reloc;
@@ -2248,7 +2538,7 @@ void AudioLoad_RelocateSample(TunedSample* tunedSample, SoundFontData* fontData,
     if ((u32)tunedSample->sample <= AUDIO_RELOCATED_ADDRESS_START) {
 
         sample = tunedSample->sample = AUDIO_RELOC(tunedSample->sample, fontData);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
         OotPspAudio_SwapSample(sample);
 #endif
 
@@ -2257,7 +2547,7 @@ void AudioLoad_RelocateSample(TunedSample* tunedSample, SoundFontData* fontData,
         if ((sample->size != 0) && (sample->isRelocated != true)) {
             sample->loop = AUDIO_RELOC(sample->loop, fontData);
             sample->book = AUDIO_RELOC(sample->book, fontData);
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
             OotPspAudio_SwapLoop(sample->loop);
             OotPspAudio_SwapBook(sample->book);
 #endif
@@ -2294,6 +2584,7 @@ void AudioLoad_RelocateSample(TunedSample* tunedSample, SoundFontData* fontData,
 
 #undef AUDIO_RELOC
 }
+#endif
 
 /**
  * original name: Nas_BankOfsToAddr
@@ -2371,12 +2662,12 @@ void AudioLoad_RelocateFontAndPreloadSamples(s32 fontId, SoundFontData* fontData
         switch (isAsync) {
             case false:
                 if (sample->medium == MEDIUM_UNK) {
-                    AudioLoad_SyncDmaUnkMedium((u32)sample->sampleAddr, sampleRamAddr, sample->size,
+                    AudioLoad_SyncDmaUnkMedium((u32)(uintptr_t)sample->sampleAddr, sampleRamAddr, sample->size,
                                                gAudioCtx.sampleBankTable->header.unkMediumParam);
                     sample->sampleAddr = sampleRamAddr;
                     sample->medium = MEDIUM_RAM;
                 } else {
-                    AudioLoad_SyncDma((u32)sample->sampleAddr, sampleRamAddr, sample->size, sample->medium);
+                    AudioLoad_SyncDma((u32)(uintptr_t)sample->sampleAddr, sampleRamAddr, sample->size, sample->medium);
                     sample->sampleAddr = sampleRamAddr;
                     sample->medium = MEDIUM_RAM;
                 }
@@ -2389,7 +2680,7 @@ void AudioLoad_RelocateFontAndPreloadSamples(s32 fontId, SoundFontData* fontData
                 preload->ramAddr = sampleRamAddr;
                 preload->encodedInfo = (gAudioCtx.preloadSampleStackTop << 24) | 0xFFFFFF;
                 preload->isFree = false;
-                preload->endAndMediumKey = (u32)sample->sampleAddr + sample->size + sample->medium;
+                preload->endAndMediumKey = (u32)(uintptr_t)sample->sampleAddr + sample->size + sample->medium;
                 gAudioCtx.preloadSampleStackTop++;
                 break;
         }
@@ -2400,10 +2691,10 @@ void AudioLoad_RelocateFontAndPreloadSamples(s32 fontId, SoundFontData* fontData
         topPreload = &gAudioCtx.preloadSampleStack[gAudioCtx.preloadSampleStackTop - 1];
         sample = topPreload->sample;
         nChunks = (sample->size >> 12) + 1;
-        AudioLoad_StartAsyncLoad((u32)sample->sampleAddr, topPreload->ramAddr, sample->size, sample->medium, nChunks,
+        AudioLoad_StartAsyncLoad((u32)(uintptr_t)sample->sampleAddr, topPreload->ramAddr, sample->size, sample->medium, nChunks,
                                  &gAudioCtx.preloadSampleQueue, topPreload->encodedInfo);
     }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
     {
         AudioTable* fontTable = AudioLoad_GetLoadTable(FONT_TABLE);
         u32 realFontId = AudioLoad_GetRealTableIndex(FONT_TABLE, fontId);
@@ -2421,7 +2712,7 @@ void AudioLoad_RelocateFontAndPreloadSamples(s32 fontId, SoundFontData* fontData
 s32 AudioLoad_ProcessSamplePreloads(s32 resetStatus) {
     Sample* sample;
     AudioPreloadReq* preload;
-    u32 preloadIndex;
+    AudioMesgU32 preloadIndex;
     u32 key;
     u32 nChunks;
     s32 pad;
@@ -2438,17 +2729,17 @@ s32 AudioLoad_ProcessSamplePreloads(s32 resetStatus) {
             return false;
         }
 
-        preloadIndex >>= 24;
+        preloadIndex = (u32)preloadIndex >> 24;
         preload = &gAudioCtx.preloadSampleStack[preloadIndex];
 
         if (!preload->isFree) {
             sample = preload->sample;
-            key = (u32)sample->sampleAddr + sample->size + sample->medium;
+            key = (u32)(uintptr_t)sample->sampleAddr + sample->size + sample->medium;
             if (key == preload->endAndMediumKey) {
                 // Change storage for sample to the preloaded version.
                 sample->sampleAddr = preload->ramAddr;
                 sample->medium = MEDIUM_RAM;
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 OotPspAudioSynth_PublishMeAssetRange(sample, sizeof(*sample));
 #endif
             }
@@ -2469,12 +2760,12 @@ s32 AudioLoad_ProcessSamplePreloads(s32 resetStatus) {
 
             sample = preload->sample;
             nChunks = (sample->size >> 12) + 1;
-            key = (u32)sample->sampleAddr + sample->size + sample->medium;
+            key = (u32)(uintptr_t)sample->sampleAddr + sample->size + sample->medium;
             if (key != preload->endAndMediumKey) {
                 preload->isFree = true;
                 gAudioCtx.preloadSampleStackTop--;
             } else {
-                AudioLoad_StartAsyncLoad((u32)sample->sampleAddr, preload->ramAddr, sample->size, sample->medium,
+                AudioLoad_StartAsyncLoad((u32)(uintptr_t)sample->sampleAddr, preload->ramAddr, sample->size, sample->medium,
                                          nChunks, &gAudioCtx.preloadSampleQueue, preload->encodedInfo);
                 break;
             }
@@ -2665,16 +2956,16 @@ void AudioLoad_PreloadSamplesForFont(s32 fontId, s32 async, SampleBankRelocInfo*
         switch (async) {
             case false:
                 if (sample->medium == MEDIUM_UNK) {
-                    AudioLoad_SyncDmaUnkMedium((u32)sample->sampleAddr, addr, sample->size,
+                    AudioLoad_SyncDmaUnkMedium((u32)(uintptr_t)sample->sampleAddr, addr, sample->size,
                                                gAudioCtx.sampleBankTable->header.unkMediumParam);
                     sample->sampleAddr = addr;
                     sample->medium = MEDIUM_RAM;
                 } else {
-                    AudioLoad_SyncDma((u32)sample->sampleAddr, addr, sample->size, sample->medium);
+                    AudioLoad_SyncDma((u32)(uintptr_t)sample->sampleAddr, addr, sample->size, sample->medium);
                     sample->sampleAddr = addr;
                     sample->medium = MEDIUM_RAM;
                 }
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
                 OotPspAudioSynth_PublishMeAssetRange(sample, sizeof(*sample));
 #endif
                 break;
@@ -2685,7 +2976,7 @@ void AudioLoad_PreloadSamplesForFont(s32 fontId, s32 async, SampleBankRelocInfo*
                 preload->ramAddr = addr;
                 preload->encodedInfo = (gAudioCtx.preloadSampleStackTop << 24) | 0xFFFFFF;
                 preload->isFree = false;
-                preload->endAndMediumKey = (u32)sample->sampleAddr + sample->size + sample->medium;
+                preload->endAndMediumKey = (u32)(uintptr_t)sample->sampleAddr + sample->size + sample->medium;
                 gAudioCtx.preloadSampleStackTop++;
                 break;
         }
@@ -2696,7 +2987,7 @@ void AudioLoad_PreloadSamplesForFont(s32 fontId, s32 async, SampleBankRelocInfo*
         topPreload = &gAudioCtx.preloadSampleStack[gAudioCtx.preloadSampleStackTop - 1];
         sample = topPreload->sample;
         nChunks = (sample->size >> 12) + 1;
-        AudioLoad_StartAsyncLoad((u32)sample->sampleAddr, topPreload->ramAddr, sample->size, sample->medium, nChunks,
+        AudioLoad_StartAsyncLoad((u32)(uintptr_t)sample->sampleAddr, topPreload->ramAddr, sample->size, sample->medium, nChunks,
                                  &gAudioCtx.preloadSampleQueue, topPreload->encodedInfo);
     }
 }
@@ -2773,11 +3064,11 @@ void AudioLoad_ScriptLoad(s32 tableType, s32 id, s8* status) {
  */
 void AudioLoad_ProcessScriptLoads(void) {
     u32 temp;
-    u32 sp20;
+    AudioMesgU32 sp20;
     s8* status;
 
     if (osRecvMesg(&sScriptLoadQueue, (OSMesg*)&sp20, OS_MESG_NOBLOCK) != -1) {
-        temp = sp20 >> 24;
+        temp = (u32)sp20 >> 24;
         status = sScriptLoadDonePointers[temp];
         if (status != NULL) {
             *status = 0;
