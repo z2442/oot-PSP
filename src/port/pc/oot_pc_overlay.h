@@ -2,7 +2,7 @@
 #define OOT_PC_OVERLAY_H
 
 /* Immediate-mode 2D drawing over the window (home menu): solid rectangles,
- * anti-aliased text rasterized from a Windows system font, and a blurred copy
+ * anti-aliased text rasterized from a system font, and a blurred copy
  * of the last game frame. Coordinates are window pixels, y down. */
 
 #include <stdbool.h>

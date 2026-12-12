@@ -225,6 +225,10 @@ void FileSelect_DrawCharacter(GraphicsContext* gfxCtx, void* texture, s16 vtx);
 extern s16 D_808124C0[];
 #endif
 
+#if PLATFORM_PC
+void FileSelect_LoadPcData(void);
+#endif
+
 extern Vtx gNameEntryVtx[];
 extern Vtx gOptionsMenuHeadersVtx[];
 extern Vtx gOptionsMenuSettingsVtx[];

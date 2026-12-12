@@ -1108,6 +1108,7 @@ def main() -> None:
     r = sub.add_parser("restore", help="extract the checked-in generated sources for a normal build")
     r.add_argument("snapshot", type=Path)
     r.add_argument("out_dir", type=Path)
+    r.add_argument("--macho", action="store_true", help="prefix C symbols in assembly for macOS")
     args = parser.parse_args()
     if args.command == "restore":
         args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -1115,6 +1116,17 @@ def main() -> None:
             for name in archive.namelist():
                 target = args.out_dir / name
                 data = archive.read(name)
+                if args.macho:
+                    if name == "oot_pc_asset_segments.S":
+                        data = re.sub(rb"(?m)^([.](?:globl|set) )", rb"\1_", data)
+                    elif name == "oot_pc_audio_tables.c":
+                        # The snapshot declares audio aliases in inline assembly.
+                        # A semicolon starts a comment in Apple's ARM assembler.
+                        data = re.sub(
+                            rb"[.]globl (\w+); [.]set \1, (\w+)",
+                            rb".globl _\1\\n.set _\1, _\2",
+                            data,
+                        )
                 if not target.is_file() or target.read_bytes() != data:
                     target.write_bytes(data)
         return

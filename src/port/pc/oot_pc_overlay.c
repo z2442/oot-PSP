@@ -1,6 +1,6 @@
 /* 2D overlay drawing for the PC home menu (see oot_pc_overlay.h).
  *
- * Text comes from a Windows system font (Segoe UI) rasterized with GDI into
+ * Text comes from the system font rasterized with GDI or Core Text into
  * one glyph atlas per pixel size, so it stays sharp at any window size. */
 
 #include "oot_pc_overlay.h"
@@ -9,8 +9,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __APPLE__
+#include <CoreText/CoreText.h>
+#else
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
 
 #include "gfx_pc_gl_loader.h"
 #include "gfx_pc_gu.h"
@@ -181,11 +185,17 @@ static bool Overlay_Init(void) {
 /* Font atlases */
 
 static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
+#ifdef __APPLE__
+    CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem, pixelSize, NULL);
+    CGGlyph glyphIds[OVERLAY_GLYPH_COUNT];
+    CGContextRef context = NULL;
+#else
     static const MAT2 kIdentity = { { 0, 1 }, { 0, 0 }, { 0, 0 }, { 0, 1 } };
     HDC dc = CreateCompatibleDC(NULL);
     HFONT font = CreateFontW(-pixelSize, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
                              CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
     HGDIOBJ oldFont = SelectObject(dc, font);
+#endif
     int atlasWidth = (pixelSize > 40) ? 1024 : 512;
     int atlasHeight;
     int penX = 1;
@@ -194,8 +204,10 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
     int slotX[OVERLAY_GLYPH_COUNT];
     int slotY[OVERLAY_GLYPH_COUNT];
     uint8_t* pixels;
+#ifndef __APPLE__
     uint8_t* scratch;
     size_t scratchSize = (size_t)(pixelSize * 3 + 8) * (pixelSize * 3 + 8);
+#endif
     int i;
 
     memset(atlas, 0, sizeof(*atlas));
@@ -204,6 +216,27 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
     /* Pass 1: metrics and shelf packing. */
     for (i = 0; i < OVERLAY_GLYPH_COUNT; i++) {
         OverlayGlyph* glyph = &atlas->glyphs[i];
+#ifdef __APPLE__
+        UniChar ch = OVERLAY_FIRST_GLYPH + i;
+        CGSize advance;
+        CGRect bounds;
+
+        if (!CTFontGetGlyphsForCharacters(font, &ch, &glyphIds[i], 1)) {
+            glyph->advance = pixelSize / 3;
+            continue;
+        }
+        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, &glyphIds[i], &advance, 1);
+        glyph->advance = (int)(advance.width + 0.5);
+        bounds = CGRectIntegral(CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal,
+                                                               &glyphIds[i], NULL, 1));
+        if (CGRectIsEmpty(bounds)) {
+            continue;
+        }
+        glyph->width = bounds.size.width;
+        glyph->height = bounds.size.height;
+        glyph->originX = CGRectGetMinX(bounds);
+        glyph->originY = CGRectGetMaxY(bounds);
+#else
         GLYPHMETRICS gm;
         DWORD size = GetGlyphOutlineW(dc, (UINT)(OVERLAY_FIRST_GLYPH + i), GGO_GRAY8_BITMAP, &gm, 0, NULL, &kIdentity);
 
@@ -219,6 +252,7 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
         glyph->height = (int)gm.gmBlackBoxY;
         glyph->originX = gm.gmptGlyphOrigin.x;
         glyph->originY = gm.gmptGlyphOrigin.y;
+#endif
         if (penX + glyph->width + 1 > atlasWidth) {
             penX = 1;
             penY += rowHeight + 1;
@@ -233,8 +267,21 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
     }
     atlasHeight = penY + rowHeight + 1;
 
-    /* Pass 2: bitmaps (GGO_GRAY8 levels are 0..64, rows DWORD-aligned). */
+    /* Pass 2: draw coverage into the packed atlas. */
     pixels = calloc((size_t)atlasWidth * atlasHeight, 1);
+#ifdef __APPLE__
+    if (pixels != NULL) {
+        context = CGBitmapContextCreate(pixels, atlasWidth, atlasHeight, 8, atlasWidth, NULL, kCGImageAlphaOnly);
+    }
+    for (i = 0; i < OVERLAY_GLYPH_COUNT && context != NULL; i++) {
+        OverlayGlyph* glyph = &atlas->glyphs[i];
+        if (glyph->width == 0) {
+            continue;
+        }
+        /* Core Graphics places the origin at the bottom left. */
+        CGPoint pen = CGPointMake(slotX[i] - glyph->originX, atlasHeight - slotY[i] - glyph->originY);
+        CTFontDrawGlyphs(font, &glyphIds[i], &pen, 1, context);
+#else
     scratch = malloc(scratchSize);
     for (i = 0; i < OVERLAY_GLYPH_COUNT && pixels != NULL && scratch != NULL; i++) {
         OverlayGlyph* glyph = &atlas->glyphs[i];
@@ -259,6 +306,7 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
                     (uint8_t)((level >= 64) ? 255 : level * 4);
             }
         }
+#endif
         glyph->u0 = (float)slotX[i] / atlasWidth;
         glyph->v0 = (float)slotY[i] / atlasHeight;
         glyph->u1 = (float)(slotX[i] + glyph->width) / atlasWidth;
@@ -275,11 +323,18 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+#ifdef __APPLE__
+    if (context != NULL) {
+        CGContextRelease(context);
+    }
+    CFRelease(font);
+#else
     free(scratch);
-    free(pixels);
     SelectObject(dc, oldFont);
     DeleteObject(font);
     DeleteDC(dc);
+#endif
+    free(pixels);
 }
 
 static OverlayAtlas* Overlay_GetAtlas(float pixelSize) {

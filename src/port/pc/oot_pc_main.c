@@ -5,7 +5,7 @@
  *
  * Esc (or a controller's Back button) opens the home menu.
  *
- * main() reserves the address space below 4 GiB (oot_pc_platform.h) and then
+ * On Windows, main() reserves the address space below 4 GiB (oot_pc_platform.h) and then
  * runs the whole game, including SDL, on a thread created afterwards so its
  * stack and every later allocation are high. */
 
@@ -287,6 +287,14 @@ static int OotPc_GameThread(UNUSED void* arg) {
 
         OotPcVideo_Load();
         OotPcVideo_GetWindowSize(&windowWidth, &windowHeight);
+#ifdef __APPLE__
+        /* Cocoa chooses the core pixel format when the window is created. */
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#endif
         sWindow = SDL_CreateWindow("Ocarina of Time", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, windowWidth,
                                    windowHeight, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI);
         if (sWindow == NULL) {
@@ -387,9 +395,6 @@ static void OotPc_ParseArgs(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-    SDL_Thread* thread;
-    int threadResult = 1;
-
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 #ifdef _WIN32
@@ -400,11 +405,19 @@ int main(int argc, char** argv) {
     OotPcMemory_ReserveLowAddressSpace();
     OotPc_InitBaseDir();
 
-    thread = SDL_CreateThreadWithStackSize(OotPc_GameThread, "oot-game", OOT_PC_GAME_THREAD_STACK_SIZE, NULL);
+#ifdef __APPLE__
+    /* Cocoa requires window creation and event handling on the main thread.
+     * The linker reserves the same 16 MiB stack as the Windows game thread. */
+    return OotPc_GameThread(NULL);
+#else
+    int threadResult = 1;
+    SDL_Thread* thread =
+        SDL_CreateThreadWithStackSize(OotPc_GameThread, "oot-game", OOT_PC_GAME_THREAD_STACK_SIZE, NULL);
     if (thread == NULL) {
         fprintf(stderr, "oot-pc could not start the game thread: %s\n", SDL_GetError());
         return 1;
     }
     SDL_WaitThread(thread, &threadResult);
     return threadResult;
+#endif
 }

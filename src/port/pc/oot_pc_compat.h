@@ -1,7 +1,7 @@
 #ifndef OOT_PC_COMPAT_H
 #define OOT_PC_COMPAT_H
 
-/* Force-included into every translation unit of the PC (x86-64 Windows) build. */
+/* Force-included into every translation unit of the 64-bit PC build. */
 
 #include <stddef.h>
 #include <stdint.h>

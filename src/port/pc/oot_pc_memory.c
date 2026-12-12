@@ -10,6 +10,9 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
 #endif
 
 void OotPcMemory_ReserveLowAddressSpace(void) {
@@ -111,6 +114,11 @@ int OotPsp_IsSystemHeapRange(const void* ptr, size_t size) {
 #ifdef _WIN32
 extern char __bss_start__[];
 extern char __bss_end__[];
+#elif defined(__APPLE__)
+extern char sBssStart[] __asm("section$start$__DATA$__bss");
+extern char sBssEnd[] __asm("section$end$__DATA$__bss");
+extern char sCommonStart[] __asm("section$start$__DATA$__common");
+extern char sCommonEnd[] __asm("section$end$__DATA$__common");
 #endif
 
 int OotPsp_IsRuntimeByteRange(const void* ptr, size_t size) {
@@ -136,6 +144,13 @@ int OotPsp_IsRuntimeByteRange(const void* ptr, size_t size) {
             return 1;
         }
     }
+#elif defined(__APPLE__)
+    pthread_t thread = pthread_self();
+    uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(thread);
+
+    return OotPcMemory_RangeWithin(start, end, (uintptr_t)sBssStart, (uintptr_t)sBssEnd) ||
+           OotPcMemory_RangeWithin(start, end, (uintptr_t)sCommonStart, (uintptr_t)sCommonEnd) ||
+           OotPcMemory_RangeWithin(start, end, top - pthread_get_stacksize_np(thread), top);
 #endif
     return 0;
 }

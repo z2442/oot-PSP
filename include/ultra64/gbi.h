@@ -1071,7 +1071,7 @@ typedef struct Tri {
  * First 8 words are integer portion of the 4x4 matrix
  * Last 8 words are the fraction portion of the 4x4 matrix
  */
-typedef long int Mtx_t[4][4];
+typedef s32 Mtx_t[4][4];
 typedef union Mtx {
     Mtx_t   m;
     struct {
@@ -1407,7 +1407,7 @@ typedef struct LookAt {
 
 typedef union Hilite {
     Hilite_t h;
-    long int force_structure_alignment;
+    s32 force_structure_alignment;
 } Hilite;
 
 #define gDefAmbient(r, g, b)    \
@@ -1888,7 +1888,7 @@ typedef struct Gsetcolor {
     unsigned char prim_min_level;
     unsigned char prim_level;
     union {
-        unsigned long color;
+        u32 color;
         struct {
             unsigned char r;
             unsigned char g;
@@ -1968,10 +1968,10 @@ typedef struct Gtexrect {
  * Textured rectangles are 128 bits not 64 bits
  */
 typedef struct TexRect {
-    unsigned long w0;
-    unsigned long w1;
-    unsigned long w2;
-    unsigned long w3;
+    u32 w0;
+    u32 w1;
+    u32 w2;
+    u32 w3;
 } TexRect;
 
 #ifdef F3DEX_GBI_2

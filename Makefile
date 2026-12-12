@@ -269,8 +269,11 @@ else
 endif
 
 #### Tools ####
+# Desktop builds restore generated headers without invoking MIPS tools.
+ifneq ($(if $(MAKECMDGOALS),$(filter-out pc-port pc-port-clean pc-port-objects,$(MAKECMDGOALS)),default),)
 ifneq ($(shell type $(MIPS_BINUTILS_PREFIX)ld >/dev/null 2>/dev/null; echo $$?), 0)
   $(error Unable to find $(MIPS_BINUTILS_PREFIX)ld. Please install or build MIPS binutils, commonly mips-linux-gnu. (or set MIPS_BINUTILS_PREFIX if your MIPS binutils install uses another prefix))
+endif
 endif
 
 # Detect compiler and set variables appropriately.
@@ -1923,12 +1926,24 @@ psp-port-clean:
 
 .PHONY: FORCE psp-port psp-port-eboot psp-port-clean
 
-#### PC Port (Windows x86-64, OpenGL, SDL2) ####
-# See docs/pc-port.md. Builds $(PC_PORT_BUILD_DIR)/oot-pc.exe for 64-bit Windows.
-# Run tools/pc/fetch_deps.sh once.
-
+#### PC Port (Windows x86-64 or native macOS, OpenGL, SDL2) ####
+# See docs/pc-port.md. Keep the MinGW cross-build available on every host.
+PC_PORT_TARGET ?= $(if $(filter macos,$(DETECTED_OS)),macos,windows)
+ifeq ($(PC_PORT_TARGET),macos)
+PC_PORT_BUILD_DIR ?= build/pc-port-macos/$(VERSION)
+PC_PORT_CC ?= clang
+PC_PORT_HOST_FLAGS := -DGL_SILENCE_DEPRECATION -Wno-unknown-attributes
+ifneq ($(filter pc-port pc-port-objects pc-port-reference-objects $(PC_PORT_BUILD_DIR)/%,$(MAKECMDGOALS)),)
+PC_PORT_SDL_FLAGS := $(shell pkg-config --cflags sdl2)
+endif
+else ifeq ($(PC_PORT_TARGET),windows)
 PC_PORT_BUILD_DIR ?= build/pc-port/$(VERSION)
 PC_PORT_CC ?= x86_64-w64-mingw32-gcc
+PC_PORT_HOST_FLAGS := -Wno-builtin-declaration-mismatch -mno-ms-bitfields
+PC_PORT_SDL_FLAGS = -I$(PC_PORT_SDL2_DIR)/include
+else
+$(error PC_PORT_TARGET must be windows or macos)
+endif
 PC_PORT_SDL2_DIR ?= tools/pc/deps/SDL2
 
 PC_PORT_SHARED_SOURCES := $(filter-out src/port/%,$(PSP_PORT_RUNTIME_SOURCES))
@@ -1961,7 +1976,7 @@ PC_PORT_INCLUDES := \
 	-I. \
 	-I$(EXTRACTED_DIR) \
 	-Isrc/port/pc \
-	-I$(PC_PORT_SDL2_DIR)/include \
+	$(PC_PORT_SDL_FLAGS) \
 	-Isrc/port/pc/gfx \
 	-idirafter src/port/psp \
 	-idirafter src/port/psp/gfx
@@ -1974,9 +1989,9 @@ PC_PORT_INCLUDES := \
 # asset data assume it). Pointer-cast warnings stay on: each one is a 64-bit
 # truncation to fix.
 PC_PORT_CFLAGS := -O2 -g -Wall -Wno-unused-parameter -Wno-unused-variable -Wno-missing-braces -Wno-unknown-pragmas \
-	-Wno-builtin-declaration-mismatch -Wpointer-to-int-cast -Wint-to-pointer-cast \
+	-Wpointer-to-int-cast -Wint-to-pointer-cast \
 	-Werror=implicit-function-declaration -Werror=incompatible-pointer-types \
-	-fno-strict-aliasing -fwrapv -fno-common -fsigned-char -mno-ms-bitfields \
+	-fno-strict-aliasing -fwrapv -fno-common -fsigned-char $(PC_PORT_HOST_FLAGS) \
 	-include src/port/pc/oot_pc_compat.h \
 	$(PC_PORT_DEFINES) $(PC_PORT_INCLUDES)
 
@@ -2040,11 +2055,13 @@ PC_PORT_PLATFORM_SOURCES := \
 PC_PORT_PLATFORM_OBJECTS := $(patsubst %.c,$(PC_PORT_BUILD_DIR)/%.o,$(PC_PORT_PLATFORM_SOURCES)) \
 	$(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o) $(PC_PORT_GENERATED_TABLE_SOURCES:.c=.o) $(PC_PORT_ASSET_BLOB_SOURCE:.S=.o)
 
+ifeq ($(PC_PORT_TARGET),windows)
 $(PC_PORT_PLATFORM_OBJECTS): PC_PORT_CFLAGS += -I$(PC_PORT_ZLIB_DIR)/include
+endif
 
 $(PC_PORT_SETUP_STAMP): $(PC_PORT_META_DIR)/generated.zip tools/pc_port_assets.py
 	@mkdir -p $(dir $@)
-	$(PYTHON) tools/pc_port_assets.py restore $< $(PC_PORT_BUILD_DIR)
+	$(PYTHON) tools/pc_port_assets.py restore $< $(PC_PORT_BUILD_DIR) $(if $(filter macos,$(PC_PORT_TARGET)),--macho)
 	@touch $@
 
 $(PC_PORT_ASSET_SEGMENT_SOURCE) $(PC_PORT_GENERATED_TABLE_SOURCES): $(PC_PORT_SETUP_STAMP)
@@ -2063,25 +2080,32 @@ $(PC_PORT_KANREAD_TABLE): src/code/kanread.s
 $(PC_PORT_BUILD_DIR)/src/port/pc/oot_pc_kanread.o: $(PC_PORT_KANREAD_TABLE)
 $(PC_PORT_BUILD_DIR)/src/port/pc/oot_pc_kanread.o: PC_PORT_CFLAGS += -I$(PC_PORT_BUILD_DIR)
 
+ifeq ($(PC_PORT_TARGET),macos)
+PC_PORT_RODATA := .const
+PC_PORT_SYMBOL := _
+else
+PC_PORT_RODATA := .section .rdata,"dr"
+endif
+
 $(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o): $(PC_PORT_ASSET_SEGMENT_SOURCE)
 	$(PC_PORT_CC) -c -x assembler $< -o $@
 
 $(PC_PORT_ASSET_BLOB_SOURCE): $(PC_PORT_META_DIR)/asset_transform.z $(PC_PORT_META_DIR)/asset_widen.z
 	@mkdir -p $(dir $@)
 	@printf '%s\n' \
-		'.section .rdata,"dr"' \
+		'$(PC_PORT_RODATA)' \
 		'.balign 16' \
-		'.globl gOotPcAssetTransform' \
-		'gOotPcAssetTransform:' \
+		'.globl $(PC_PORT_SYMBOL)gOotPcAssetTransform' \
+		'$(PC_PORT_SYMBOL)gOotPcAssetTransform:' \
 		'.incbin "$(PC_PORT_META_DIR)/asset_transform.z"' \
-		'.globl gOotPcAssetTransformEnd' \
-		'gOotPcAssetTransformEnd:' \
+		'.globl $(PC_PORT_SYMBOL)gOotPcAssetTransformEnd' \
+		'$(PC_PORT_SYMBOL)gOotPcAssetTransformEnd:' \
 		'.balign 16' \
-		'.globl gOotPcAssetWiden' \
-		'gOotPcAssetWiden:' \
+		'.globl $(PC_PORT_SYMBOL)gOotPcAssetWiden' \
+		'$(PC_PORT_SYMBOL)gOotPcAssetWiden:' \
 		'.incbin "$(PC_PORT_META_DIR)/asset_widen.z"' \
-		'.globl gOotPcAssetWidenEnd' \
-		'gOotPcAssetWidenEnd:' > $@
+		'.globl $(PC_PORT_SYMBOL)gOotPcAssetWidenEnd' \
+		'$(PC_PORT_SYMBOL)gOotPcAssetWidenEnd:' > $@
 
 $(PC_PORT_ASSET_BLOB_SOURCE:.S=.o): $(PC_PORT_ASSET_BLOB_SOURCE)
 	$(PC_PORT_CC) -c -x assembler $< -o $@
@@ -2089,6 +2113,13 @@ $(PC_PORT_ASSET_BLOB_SOURCE:.S=.o): $(PC_PORT_ASSET_BLOB_SOURCE)
 pc-port-objects: $(PC_PORT_SHARED_OBJECTS) $(PC_PORT_PLATFORM_OBJECTS)
 	@echo "PC port objects compiled: $(words $(PC_PORT_SHARED_OBJECTS)) shared, $(words $(PC_PORT_PLATFORM_OBJECTS)) platform in $(PC_PORT_BUILD_DIR)"
 
+ifeq ($(PC_PORT_TARGET),macos)
+PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-pc
+PC_PORT_LDFLAGS := -Wl,-stack_size,0x1000000
+PC_PORT_LIBS = $(shell pkg-config --libs sdl2) -lz -framework OpenGL -framework CoreText -framework CoreGraphics -framework CoreFoundation
+PC_PORT_ARCHIVE = libtool -static -o $@ -filelist $@.list
+PC_PORT_LINK_SHARED = $(PC_PORT_LIBRARY)
+else
 # SDL2 and zlib are linked statically: oot-pc.exe needs no DLLs. Data files
 # (the ROM and the asset image built from it) live in data/ next to the exe.
 PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-pc.exe
@@ -2100,16 +2131,22 @@ PC_PORT_LIBS := -lSDL2 -lz -lm -lsetupapi -lcfgmgr32 -lwinmm -limm32 -lversion -
 # As on the PSP, shared code links from an archive so that only referenced
 # objects are pulled in (e.g. one of z_lmap_mark_data{,_mq}.o).
 PC_PORT_AR ?= x86_64-w64-mingw32-ar
+PC_PORT_ARCHIVE = $(PC_PORT_AR) rcs $@ @$@.rsp
+PC_PORT_LINK_SHARED = -Wl,--start-group $(PC_PORT_LIBRARY) -Wl,--end-group
+endif
 PC_PORT_LIBRARY := $(PC_PORT_BUILD_DIR)/liboot_pc_shared.a
 
 $(PC_PORT_LIBRARY): $(PC_PORT_SHARED_OBJECTS)
 	$(file >$@.rsp,$^)
 	$(RM) $@
-	$(PC_PORT_AR) rcs $@ @$@.rsp
+ifeq ($(PC_PORT_TARGET),macos)
+	tr ' ' '\n' < $@.rsp > $@.list
+endif
+	$(PC_PORT_ARCHIVE)
 
 $(PC_PORT_EXE): $(PC_PORT_PLATFORM_OBJECTS) $(PC_PORT_LIBRARY)
 	$(file >$@.rsp,$(PC_PORT_PLATFORM_OBJECTS))
-	$(PC_PORT_CC) -o $@ @$@.rsp -Wl,--start-group $(PC_PORT_LIBRARY) -Wl,--end-group \
+	$(PC_PORT_CC) -o $@ @$@.rsp $(PC_PORT_LINK_SHARED) \
 		$(PC_PORT_LDFLAGS) $(PC_PORT_LIBS)
 
 pc-port: $(PC_PORT_EXE)

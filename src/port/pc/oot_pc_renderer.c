@@ -32,10 +32,12 @@ bool OotPcRenderer_CreateContext(SDL_Window* window) {
     int width;
     int height;
 
+#ifndef __APPLE__
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#endif
     sContext = SDL_GL_CreateContext(window);
     if (sContext == NULL) {
         fprintf(stderr, "oot-pc OpenGL 3.3 context creation failed: %s\n", SDL_GetError());
@@ -148,6 +150,9 @@ void OotPcRenderer_Present(void) {
     SDL_GL_GetDrawableSize(sWindow, &width, &height);
     PcGu_PresentToWindow(width, height, true);
     SDL_GL_SwapWindow(sWindow);
+#ifdef __APPLE__
+    glBindFramebuffer(GL_FRAMEBUFFER, PcGu_GetFramebuffer());
+#endif
 }
 
 uint32_t OotPcRenderer_GetPresentedFrames(void) {

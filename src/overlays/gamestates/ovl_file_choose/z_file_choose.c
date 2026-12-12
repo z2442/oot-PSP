@@ -2375,6 +2375,9 @@ void FileSelect_Init(GameState* thisx) {
     this->state.main = FileSelect_Main;
     this->state.destroy = FileSelect_Destroy;
     FileSelect_InitContext(&this->state);
+#if PLATFORM_PC
+    FileSelect_LoadPcData();
+#endif
     Font_LoadOrderedFont(&this->font);
     SEQCMD_RESET_AUDIO_HEAP(0, 10);
     // Setting ioData to 1 and writing it to ioPort 7 will skip the harp intro

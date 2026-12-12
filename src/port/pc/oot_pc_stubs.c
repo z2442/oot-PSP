@@ -16,8 +16,13 @@
 
 #include <string.h>
 
+/* The asset snapshot uses N64 word and matrix sizes even on LP64 hosts. */
+_Static_assert(sizeof(s32) == 4 && sizeof(u32) == 4 && sizeof(Mtx) == 64 && sizeof(Gfx) == 16,
+               "Unexpected PC asset layout");
+
 /* --- libc functions newlib provides on the PSP but the MinGW CRT does not --- */
 
+#ifndef __APPLE__
 void bcopy(const void* src, void* dst, unsigned int size) {
     memmove(dst, src, size);
 }
@@ -25,6 +30,7 @@ void bcopy(const void* src, void* dst, unsigned int size) {
 void bzero(void* dst, unsigned int size) {
     memset(dst, 0, size);
 }
+#endif
 
 /* --- RSP microcode: the PC never runs RSP tasks; only the symbols remain --- */
 

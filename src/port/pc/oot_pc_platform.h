@@ -1,7 +1,7 @@
 #ifndef OOT_PC_PLATFORM_H
 #define OOT_PC_PLATFORM_H
 
-/* Internal interfaces of the Windows PC platform layer (src/port/pc). */
+/* Internal interfaces of the PC platform layer (src/port/pc). */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -9,7 +9,8 @@
 /* --- Memory model (oot_pc_memory.c) ---
  * Every pointer the game holds lives at or above 4 GiB, so any value below
  * 2^32 is unambiguously a segmented address (0x0S......) or an asset handle
- * (0x2.......). OotPcMemory_ReserveLowAddressSpace() claims all free address
+ * (0x2.......). macOS reserves the low 4 GiB via __PAGEZERO.
+ * On Windows, OotPcMemory_ReserveLowAddressSpace() claims all free address
  * space below 4 GiB before the game thread starts; anything allocated after
  * it (thread stacks, heap growth, VirtualAlloc) lands high. */
 #define OOT_PC_LOW_ADDRESS_LIMIT 0x100000000ULL

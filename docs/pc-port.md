@@ -1,12 +1,58 @@
-# PC Port (Windows x86-64, OpenGL, SDL2)
+# PC port for macOS and Windows
 
-Status: **Phase 1 done** (64-bit asset pipeline verified byte-for-byte; `make pc-port` compiles all 640 shared objects plus the asset builder/loader). Next: Phase 2. This document is the plan of record; update it as phases land.
+## Native macOS build
+
+Install the Xcode Command Line Tools and Homebrew. From the repository root, run
+
+```sh
+brew install make pkg-config sdl2-compat python
+python3 -m venv .venv
+.venv/bin/python3 -m pip install PyYAML
+gmake -j"$(sysctl -n hw.logicalcpu)" pc-port VERSION=ntsc-1.0
+```
+
+The build uses Apple Clang, the macOS SDK and Homebrew SDL2. The executable
+links to Homebrew SDL2 dynamically. Keep it installed. The checked-in snapshots
+supply the generated headers and tables for a normal build.
+
+Put your own NTSC 1.0 ROM next to the executable under `data/baserom.z64`.
+For example, replace the source path in the following commands with your ROM path.
+
+```sh
+game=build/pc-port-macos/ntsc-1.0
+mkdir -p "$game/data"
+cp /path/to/your.z64 "$game/data/baserom.z64"
+"$game/oot-pc"
+```
+
+First launch builds the asset cache. Return presses Start, WASD moves the stick,
+X and C press A and B, and Escape opens the home menu. To run a bounded test,
+use `"$game/oot-pc" --frames 1100 --dump-frame 900`. The Mac build uses Cocoa's
+main thread, OpenGL 4.1 core and Core Text. It has been tested on Apple Silicon.
+
+**Back up saves before cleaning.** `pc-port-clean` removes the selected build
+directory, including any saves, settings, ROM and generated data inside it.
+
+## Windows cross-build
+
+With GNU Make, Python and PyYAML as above, install the x86-64 MinGW-w64 toolchain
+and run these commands from Linux or WSL. On macOS use `gmake` in place of `make`.
+
+```sh
+tools/pc/fetch_deps.sh
+make -j8 pc-port PC_PORT_TARGET=windows VERSION=ntsc-1.0
+```
+
+Windows remains the default outside macOS. The output is
+`build/pc-port/ntsc-1.0/oot-pc.exe`. Use the same ROM layout beside the executable.
+The maintainer-only `pc-port-reference-objects` target requires
+`PC_PORT_TARGET=windows` for COFF objects, even on macOS.
 
 ## Decisions
 
 | Topic | Choice |
 |---|---|
-| Target | 64-bit Windows exe built with `x86_64-w64-mingw32-gcc` from WSL/Linux |
+| Target | 64-bit Windows with MinGW-w64 or native macOS with Apple Clang |
 | Platform library | SDL2 (window, GL context, gamepads, audio) |
 | Graphics | New Fast3D interpreter + OpenGL 3.3 core backend under `src/port/pc/gfx` |
 | Assets | Same model as PSP: exe ships with no ROM data; first launch converts `data/baserom.z64` into `data/segments/oot_pc_assets.bin` |
@@ -36,7 +82,7 @@ relocations and symbols. Only `-g3` macro-debug groups differ.
 (display lists, skeleton limb tables, scene/room headers, collision, soundfonts). Two rules keep pointer handling
 tractable:
 
-1. **Game memory lives above 4 GiB.** The exe keeps MinGW's default image base (`0x140000000`), and the game
+1. **Game memory lives above 4 GiB.** macOS reserves the low 4 GiB with Mach-O `__PAGEZERO`. The Windows exe keeps MinGW's default image base (`0x140000000`), and the game
    arenas are reserved with `VirtualAlloc` above 4 GiB. Any pointer-typed value below `2^32` is therefore a
    segmented address (`0x0S......`) or an asset ROM handle (`0x2.......`), never a host address.
    `SegmentedToVirtualCompat` on PC uses that rule instead of the PSP's RAM-range heuristics.

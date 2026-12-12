@@ -440,7 +440,12 @@ void PcGu_PresentToWindow(int windowWidth, int windowHeight, bool linearFilter) 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, sFramebuffer);
     glBlitFramebuffer(0, 0, sTargetWidth, sTargetHeight, dstX, dstY, dstX + dstWidth, dstY + dstHeight,
                       GL_COLOR_BUFFER_BIT, linearFilter ? GL_LINEAR : GL_NEAREST);
+#ifdef __APPLE__
+    /* Keep the Cocoa drawable bound through SDL_GL_SwapWindow. */
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#else
     glBindFramebuffer(GL_FRAMEBUFFER, sFramebuffer);
+#endif
 }
 
 void PcGu_ReadColor(uint32_t* rgba, int stride) {
