@@ -64,9 +64,3 @@ u64* SysUcode_GetUCode(void) {
 u64* SysUcode_GetUCodeData(void) {
     return sDummyUCode;
 }
-
-/* --- JPEG room backgrounds (Phase 3) --- */
-
-s32 OotPc_JpegDecode(UNUSED void* data, UNUSED void* zbuffer) {
-    return -1;
-}

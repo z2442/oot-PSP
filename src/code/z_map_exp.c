@@ -1,3 +1,4 @@
+#include "alignment.h"
 #include "gfx.h"
 #include "gfx_setupdl.h"
 #include "controller.h"
@@ -106,10 +107,24 @@ void Map_SetFloorPalettesData(PlayState* play, s16 floor) {
     }
 }
 
+#if PLATFORM_PC
+/* The packed PC segment aligns each minimap to 16 bytes. ROM offsets
+ * only include 8-byte alignment, so their error grows across the table. */
+static uintptr_t Map_PcOverworldTexOffset(s16 index) {
+    uintptr_t offset = 0;
+
+    for (s16 i = 0; i < index; i++) {
+        offset += ALIGN16(gMapData->owMinimapTexSize[i]);
+    }
+    return offset;
+}
+#endif
+
 void Map_InitData(PlayState* play, s16 room) {
     s32 mapIndex = gSaveContext.mapIndex;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     s16 extendedMapIndex;
+    uintptr_t minimapOffset;
 
     switch (play->sceneId) {
         case SCENE_HYRULE_FIELD:
@@ -154,9 +169,12 @@ void Map_InitData(PlayState* play, s16 room) {
             PRINTF("ＫＫＫ＝%d\n", extendedMapIndex);
             PRINTF_RST();
             sEntranceIconMapIndex = extendedMapIndex;
-            DMA_REQUEST_SYNC(interfaceCtx->mapSegment,
-                             (uintptr_t)_map_grand_staticSegmentRomStart +
-                                 gMapData->owMinimapTexOffset[extendedMapIndex],
+#if PLATFORM_PC
+            minimapOffset = Map_PcOverworldTexOffset(extendedMapIndex);
+#else
+            minimapOffset = gMapData->owMinimapTexOffset[extendedMapIndex];
+#endif
+            DMA_REQUEST_SYNC(interfaceCtx->mapSegment, (uintptr_t)_map_grand_staticSegmentRomStart + minimapOffset,
                              gMapData->owMinimapTexSize[mapIndex], "../z_map_exp.c", 309);
             interfaceCtx->unk_258 = mapIndex;
             break;

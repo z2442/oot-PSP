@@ -9,12 +9,14 @@
 #include "translation.h"
 #include "ultra64.h"
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #include <stdio.h>
 #include <jpeglib.h>
 #include <setjmp.h>
-#include <pspkernel.h>
 #include <string.h>
+#endif
+#if defined(TARGET_PSP)
+#include <pspkernel.h>
 #include "oot_psp_renderer.h"
 #endif
 
@@ -253,7 +255,7 @@ void Jpeg_ParseMarkers(u8* ptr, JpegContext* ctx) {
     }
 }
 
-#if defined(TARGET_PSP)
+#if defined(TARGET_PSP) || defined(TARGET_PC)
 #define JPEG_PSP_MAX_WIDTH SCREEN_WIDTH
 #define JPEG_PSP_MAX_HEIGHT SCREEN_HEIGHT
 #define JPEG_PSP_RGBA_SIZE (JPEG_PSP_MAX_WIDTH * JPEG_PSP_MAX_HEIGHT * 4)
@@ -394,17 +396,17 @@ static s32 JpegPsp_Decode(void* data, void* output) {
     }
 
     if (!JpegPsp_CopyCompressedImage(src, sPspJpegInput, sizeof(sPspJpegInput), &jpegSize)) {
-        osSyncPrintf("oot-psp jpeg eoi not found\n");
+        osSyncPrintf("Room JPEG: eoi not found\n");
         return -1;
     }
 
     if (!JpegPsp_ReadDimensions(sPspJpegInput, jpegSize, &width, &height)) {
-        osSyncPrintf("oot-psp jpeg dimensions not found\n");
+        osSyncPrintf("Room JPEG: dimensions not found\n");
         return -1;
     }
 
     if ((width <= 0) || (height <= 0) || (width > JPEG_PSP_MAX_WIDTH) || (height > JPEG_PSP_MAX_HEIGHT)) {
-        osSyncPrintf("oot-psp jpeg unsupported dimensions %dx%d\n", width, height);
+        osSyncPrintf("Room JPEG: unsupported dimensions %dx%d\n", width, height);
         return -1;
     }
 
@@ -416,7 +418,7 @@ static s32 JpegPsp_Decode(void* data, void* output) {
         if (decoder.mem != NULL) {
             jpeg_destroy_decompress(&decoder);
         }
-        osSyncPrintf("oot-psp jpeg software decode failed: %s\n", error.message);
+        osSyncPrintf("Room JPEG: software decode failed: %s\n", error.message);
         return -1;
     }
 
@@ -431,7 +433,7 @@ static s32 JpegPsp_Decode(void* data, void* output) {
     if ((decodedWidth != width) || (decodedHeight != height) || (decoder.output_components != 3) ||
         (decodedWidth <= 0) || (decodedHeight <= 0) || (decodedWidth > JPEG_PSP_MAX_WIDTH) ||
         (decodedHeight > JPEG_PSP_MAX_HEIGHT)) {
-        osSyncPrintf("oot-psp jpeg bad decoded dimensions %dx%d\n", decodedWidth, decodedHeight);
+        osSyncPrintf("Room JPEG: bad decoded dimensions %dx%d\n", decodedWidth, decodedHeight);
         jpeg_abort_decompress(&decoder);
         jpeg_destroy_decompress(&decoder);
         return -1;
@@ -461,7 +463,9 @@ static s32 JpegPsp_Decode(void* data, void* output) {
         }
     }
 
+#if defined(TARGET_PSP)
     sceKernelDcacheWritebackRange(dst, JPEG_PSP_RGBA16_SIZE);
+#endif
     JpegPsp_RecordDecodedImage(output);
     return 0;
 }
@@ -470,10 +474,6 @@ s32 JpegPsp_WasDecoded(void* data) {
     (void)data;
     return false;
 }
-#endif
-
-#if defined(TARGET_PC)
-s32 OotPc_JpegDecode(void* data, void* zbuffer);
 #endif
 
 s32 Jpeg_Decode(void* data, void* zbuffer, void* work, u32 workSize) {
@@ -488,9 +488,8 @@ s32 Jpeg_Decode(void* data, void* zbuffer, void* work, u32 workSize) {
     (void)work;
     (void)workSize;
 
-    /* Same contract as the PSP decoder: RGBA16 in N64 order into zbuffer,
-     * which may alias data. */
-    return OotPc_JpegDecode(data, zbuffer);
+    /* The PC renderer is synchronous and reads the same big-endian RGBA16 pixels. */
+    return JpegPsp_Decode(data, zbuffer);
 #else
     s32 y;
     s32 x;

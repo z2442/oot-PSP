@@ -5,14 +5,14 @@
 Install the Xcode Command Line Tools and Homebrew. From the repository root, run
 
 ```sh
-brew install make pkg-config sdl2-compat python
+brew install make pkg-config sdl2-compat jpeg-turbo python
 python3 -m venv .venv
 .venv/bin/python3 -m pip install PyYAML
 gmake -j"$(sysctl -n hw.logicalcpu)" pc-port VERSION=ntsc-1.0
 ```
 
 The build uses Apple Clang, the macOS SDK and Homebrew SDL2. The executable
-links to Homebrew SDL2 dynamically. Keep it installed. The checked-in snapshots
+links to Homebrew SDL2 and libjpeg-turbo dynamically. Keep both installed. The checked-in snapshots
 supply the generated headers and tables for a normal build.
 
 Put your own NTSC 1.0 ROM next to the executable under `data/baserom.z64`.
@@ -35,7 +35,7 @@ directory, including any saves, settings, ROM and generated data inside it.
 
 ## Windows cross-build
 
-With GNU Make, Python and PyYAML as above, install the x86-64 MinGW-w64 toolchain
+With GNU Make, Python and PyYAML as above, install CMake and the x86-64 MinGW-w64 toolchain
 and run these commands from Linux or WSL. On macOS use `gmake` in place of `make`.
 
 ```sh
@@ -43,6 +43,7 @@ tools/pc/fetch_deps.sh
 make -j8 pc-port PC_PORT_TARGET=windows VERSION=ntsc-1.0
 ```
 
+Rerun `tools/pc/fetch_deps.sh` on existing checkouts to add the static JPEG decoder.
 Windows remains the default outside macOS. The output is
 `build/pc-port/ntsc-1.0/oot-pc.exe`. Use the same ROM layout beside the executable.
 The maintainer-only `pc-port-reference-objects` target requires

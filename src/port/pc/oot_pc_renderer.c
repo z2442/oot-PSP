@@ -27,6 +27,7 @@ extern void gfx_scegu_set_pause_background_active(bool active);
 static SDL_Window* sWindow;
 static SDL_GLContext sContext;
 static bool sGfxInitialized;
+static bool sFixedBackground;
 
 bool OotPcRenderer_CreateContext(SDL_Window* window) {
     int width;
@@ -76,7 +77,7 @@ bool OotPcRenderer_IsActive(void) {
 void OotPcRenderer_GetViewportSize(uint32_t* width, uint32_t* height) {
     int targetWidth;
     int targetHeight;
-    const bool wide = OotPcVideo_GetAspect() == OOT_PC_VIDEO_ASPECT_16_9;
+    const bool wide = !sFixedBackground && OotPcVideo_GetAspect() == OOT_PC_VIDEO_ASPECT_16_9;
     const uint64_t aspectX = wide ? 16 : 4;
     const uint64_t aspectY = wide ? 9 : 3;
     uint64_t viewportWidth;
@@ -241,9 +242,9 @@ bool OotPspRenderer_DepthTest(int32_t x, int32_t y, float projectedZ) {
 }
 
 void OotPspRenderer_SetJpegBackgroundResolution(bool active, uint32_t width, uint32_t height) {
-    /* The PSP shrinks its viewport to the background's native size. The PC
-     * keeps its full viewport and lets the background rectangle scale. */
-    (void)active;
+    /* Room backdrops only cover 4:3. Keep the full drawable resolution
+     * and center the viewport so the depth geometry stays behind the image. */
+    sFixedBackground = active;
     (void)width;
     (void)height;
 }

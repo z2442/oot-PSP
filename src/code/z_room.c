@@ -575,6 +575,12 @@ void Room_DrawImageMulti(PlayState* play, Room* room, u32 flags) {
 void Room_DrawImage(PlayState* play, Room* room, u32 flags) {
     RoomShapeImageBase* roomShape = &room->roomShape->image.base;
 
+#if PLATFORM_PC
+    /* Link's house switches between a 3D pivot camera and a fixed image
+     * without changing rooms. Only the latter needs a 4:3 viewport. */
+    OotPspRenderer_SetJpegBackgroundResolution(GET_ACTIVE_CAM(play)->setting == CAM_SET_PREREND_FIXED,
+                                               SCREEN_WIDTH, SCREEN_HEIGHT);
+#endif
     if (roomShape->amountType == ROOM_SHAPE_IMAGE_AMOUNT_SINGLE) {
         Room_DrawImageSingle(play, room, flags);
     } else if (roomShape->amountType == ROOM_SHAPE_IMAGE_AMOUNT_MULTI) {

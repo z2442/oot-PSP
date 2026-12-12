@@ -2018,6 +2018,7 @@ pc-port-reference-objects: $(PC_PORT_ASSET_OBJECTS) $(PSP_PORT_NATIVE_SEGMENT_OB
 # (tools/pc_port_assets.py build), transforms embedded for first launch.
 PC_PORT_META_DIR := assets/pc/$(VERSION)
 PC_PORT_ZLIB_DIR ?= tools/pc/deps/zlib
+PC_PORT_JPEG_DIR ?= tools/pc/deps/jpeg
 PC_PORT_SETUP_STAMP := $(PC_PORT_BUILD_DIR)/setup.stamp
 PC_PORT_ASSET_SEGMENT_SOURCE := $(PC_PORT_BUILD_DIR)/oot_pc_asset_segments.S
 PC_PORT_ASSET_TABLE_SOURCE := $(PC_PORT_BUILD_DIR)/oot_pc_asset_tables.c
@@ -2057,6 +2058,9 @@ PC_PORT_PLATFORM_OBJECTS := $(patsubst %.c,$(PC_PORT_BUILD_DIR)/%.o,$(PC_PORT_PL
 
 ifeq ($(PC_PORT_TARGET),windows)
 $(PC_PORT_PLATFORM_OBJECTS): PC_PORT_CFLAGS += -I$(PC_PORT_ZLIB_DIR)/include
+$(PC_PORT_BUILD_DIR)/src/code/z_jpeg.o: PC_PORT_CFLAGS += -I$(PC_PORT_JPEG_DIR)/include
+else
+$(PC_PORT_BUILD_DIR)/src/code/z_jpeg.o: PC_PORT_CFLAGS += $(shell pkg-config --cflags libjpeg)
 endif
 
 $(PC_PORT_SETUP_STAMP): $(PC_PORT_META_DIR)/generated.zip tools/pc_port_assets.py
@@ -2116,7 +2120,7 @@ pc-port-objects: $(PC_PORT_SHARED_OBJECTS) $(PC_PORT_PLATFORM_OBJECTS)
 ifeq ($(PC_PORT_TARGET),macos)
 PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-pc
 PC_PORT_LDFLAGS := -Wl,-stack_size,0x1000000
-PC_PORT_LIBS = $(shell pkg-config --libs sdl2) -lz -framework OpenGL -framework CoreText -framework CoreGraphics -framework CoreFoundation
+PC_PORT_LIBS = $(shell pkg-config --libs sdl2 libjpeg) -lz -framework OpenGL -framework CoreText -framework CoreGraphics -framework CoreFoundation
 PC_PORT_ARCHIVE = libtool -static -o $@ -filelist $@.list
 PC_PORT_LINK_SHARED = $(PC_PORT_LIBRARY)
 else
@@ -2124,8 +2128,8 @@ else
 # (the ROM and the asset image built from it) live in data/ next to the exe.
 PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-pc.exe
 PC_PORT_LDFLAGS := -static -Wl,--high-entropy-va -Wl,--dynamicbase \
-	-L$(PC_PORT_SDL2_DIR)/lib -L$(PC_PORT_ZLIB_DIR)/lib
-PC_PORT_LIBS := -lSDL2 -lz -lm -lsetupapi -lcfgmgr32 -lwinmm -limm32 -lversion -lole32 -loleaut32 -luuid \
+	-L$(PC_PORT_SDL2_DIR)/lib -L$(PC_PORT_ZLIB_DIR)/lib -L$(PC_PORT_JPEG_DIR)/lib
+PC_PORT_LIBS := -lSDL2 -ljpeg -lz -lm -lsetupapi -lcfgmgr32 -lwinmm -limm32 -lversion -lole32 -loleaut32 -luuid \
 	-lopengl32 -lgdi32 -luser32 -lshell32 -ladvapi32
 
 # As on the PSP, shared code links from an archive so that only referenced

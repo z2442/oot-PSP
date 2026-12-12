@@ -5296,6 +5296,14 @@ static void gfx_dp_set_scissor(uint32_t mode, uint32_t ulx, uint32_t uly, uint32
     float width = (lrx - ulx) / 4.0f * RATIO_X;
     float height = (lry - uly) / 4.0f * RATIO_Y;
     
+#if defined(TARGET_PC)
+    /* The A button and its label set a scissor before the matching HUD
+     * viewport. Apply the same widescreen transform to both rectangles. */
+    if (gfx_hud_anchor_enabled() && (ulx != 0 || lrx < SCREEN_WIDTH * 4)) {
+        x = ulx / 4.0f * RATIO_Y + gfx_widescreen_margin_pixels() + gfx_hud_anchor_offset_pixels();
+        width = (lrx - ulx) / 4.0f * RATIO_Y;
+    }
+#endif
     struct XYWidthHeight scissor = { x, y, width, height };
 
     if (memcmp(&rdp.scissor, &scissor, sizeof(scissor)) == 0) {
@@ -6975,7 +6983,12 @@ static __attribute__((noinline, no_instrument_function)) void *seg_addr(uintptr_
 }
 
 #if GFX_PSP_GE && defined(F3DEX_GBI_2)
+#if defined(TARGET_PC)
+/* A 320x240 room fits at native resolution in the 512x256 RGBA16 staging area. */
+#define GFX_S2DEX_BG_MAX_UPLOAD_WIDTH 512U
+#else
 #define GFX_S2DEX_BG_MAX_UPLOAD_WIDTH 256U
+#endif
 #define GFX_S2DEX_BG_MAX_UPLOAD_HEIGHT 256U
 
 static void gfx_s2dex_bg_compute_upload_size(uint32_t sourceWidth, uint32_t sourceHeight, uint32_t* contentWidth,
