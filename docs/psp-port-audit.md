@@ -4,6 +4,14 @@ Date: 2026-12-15
 Reviewed commit: `c050b24` (import of `z2442/oot-PSP` commit `afc762c4d1a30a4f71411720be486c035af3de35`)
 Scope: host-side review and tests. This is an engineering and provenance review, not legal advice.
 
+## Follow-up remediation (2026-12-15)
+
+- Replaced the Nintendo artwork in `assets/psp/ICON0.PNG` with original artwork.
+- Added `docs/psp-third-party-notices.txt` and `docs/COPYING.GPL-2.0.txt` and included
+  both files in the installable ZIP.
+- Removed the hard-coded SM64 shader-ID special cases from `src/port/psp/gfx/gfx_scegu.c`.
+- Rebuilt the package and submitted version 1.0.0 to PSPStore for review.
+
 ## Summary
 
 - All 37 host-side test scripts under `tools/tests/` pass after the required host tools are installed.
