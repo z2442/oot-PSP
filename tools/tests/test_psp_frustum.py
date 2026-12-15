@@ -93,12 +93,19 @@ int main(void) {
         memset(rsp.P_matrix,0,sizeof(rsp.P_matrix));
         for (unsigned i=0;i<4;i++) rsp.P_matrix[i][i]=1;
         gfx_apply_projection_matrix();
+        // Fullscreen world and HUD projections both receive the aspect scale;
+        // only anchored fullscreen HUD geometry receives the anchor offset.
+        float expectedScale=(mode&2) ? aspects[ratio] : 1.0f;
+        float expectedOffset=((mode&2) && (mode&1)) ? 0.2f : 0.0f;
+        assert(fabsf(uploaded[0][0]-expectedScale)<0.0001f);
+        assert(fabsf(uploaded[3][0]-expectedOffset)<0.0001f);
         for (int step=-24;step<=24;step++) {
             float modelX=step/20.0f;
             const float (*cpu)[4]=cpu_projection();
             struct LoadedVertex d={._x=modelX*cpu[0][0]+cpu[3][0],._w=1};
             float gpuX=modelX*uploaded[0][0]+uploaded[3][0];
             assert(fabsf(loaded_x(&d)-gpuX)<0.000001f);
+            assert(fabsf(gfx_transform_clip_x(modelX,1.0f)-gpuX)<0.00005f);
         }
     }
     // Matrix-command truncation matters when camera offsets cancel large
