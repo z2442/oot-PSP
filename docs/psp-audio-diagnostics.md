@@ -34,11 +34,12 @@ The first snapshot line reports live execution state:
   plus `k=WAIT` identifies where a thread was blocked rather than merely using CPU.
 - `cpu`: run-clock microseconds consumed by that thread during the preceding reporting window.
 - `me`: Media Engine state and progress checkpoint.
-- `active` and `pending`: whether ME mixing is enabled and whether an ME job is outstanding.
+- `active` and `pending`: whether the ME is initialized and whether an ME audio job is outstanding.
 - `wait`, `waiter`, and `age`: whether an Allegrex thread is currently blocked waiting for the ME, that thread's
   ID, and the current wait duration.
 
-The normal combined job is reported as `me=SYNTH`. Its progress checkpoints are:
+With ME rendering active, AudioGen builds and mixes on Allegrex. Expect CPU mixes and
+nonzero `cmd` even when `active=1`. With ME rendering disabled, the combined ME job is reported as `me=SYNTH`. Its progress checkpoints are:
 
 | Progress | ME work |
 | --- | --- |
@@ -76,8 +77,8 @@ The third line breaks a completed audio update into average microseconds:
 - `prepare`: command handling, audio loads, DMA completion, and buffer preparation.
 - `synth` and `seq`: Allegrex sequence/control processing. Command construction is no longer included in normal
   Allegrex phase timing.
-- `cmd`: Allegrex command construction time in the CPU fallback path; it should be zero while the ME is active.
-- `submit`: bounded synthesis-state cache publication and submission of the new ME job.
+- `cmd`: Allegrex command construction time.
+- `submit`: time spent submitting synthesis, including synchronous mixing on the CPU path.
 - `abi` and `dma`: average mixer command and sample-DMA counts per update.
 
 An update that needs a nonresident sample DMA is intentionally preflighted onto Allegrex so the ME never enters
@@ -115,7 +116,7 @@ on the next report.
   distinguish an intrinsically expensive command from one that dominates only because it is called often, and
   compare `last_hot`/`max_hot` against slow-job or underrun periods.
 - High `synth`, with low `wait_me`, points to Allegrex-side sequence/control work. A nonzero `cmd` indicates that
-  the backend fell back to Allegrex command construction.
+  Allegrex built the commands.
 - High `prepare`, a waiting producer kernel state, and elevated `dma` point to sample loading or DMA completion.
 - Rising `io` means foreground asset reads are causing the producer's intentional I/O backoff.
 - Rising `late`/`maxlate_all` and `catchup` with low phase times point to scheduling starvation elsewhere in the

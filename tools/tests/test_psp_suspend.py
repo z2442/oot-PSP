@@ -688,8 +688,12 @@ static void OotPspAudioBackend_ResetMeWriteRanges(void) {}
 static void OotPspAudioBackend_LockMe(void) {assert(liveLock && !lockDepth);lockDepth=1;}
 static void OotPspAudioBackend_UnlockMe(void) {assert(lockDepth==1);lockDepth=0;}
 static u32 OotPspAudioBackend_FreeFrames(void) {return 1024;}
+static int renderActive;
+static int OotPspMeRender_IsActive(void) {return renderActive;}
 static void OotPspAudioBackend_RunSynthesisCpu(Acmd* commands,s16* output,s32 frames,u32 writePos) {
-    (void)commands;(void)output;(void)frames;(void)writePos;cpuBuilds++;assert(0);
+    assert(renderActive && lockDepth && !sAudioMeCommandPending);
+    assert(commands && output && frames==8 && writePos==sAudioWritePos);
+    cpuBuilds++;
 }
 static int AudioSynth_CanBuildCommandsOnMe(void) {return 1;}
 static void OotPspAudioSynth_WritebackMeState(void) {assert(lockDepth==1);synthPublishes++;}
@@ -737,6 +741,15 @@ int main(void) {
         assert(mixerInits==1 && synthInits==1 && mixerShutdowns==1);
     }
     entryTest=0;
+    // The ME stays online to draw while AudioGen handles the complete job.
+    reset(1);renderActive=1;
+    {
+        Acmd commands[2]={0};s16 pcm[16]={0};
+        OotPspAudioBackend_SubmitSynthesis(commands,pcm,8);
+        assert(cpuBuilds==1 && !lockDepth && !sAudioMeCommandPending);
+        assert(!synthPublishes && !fallbackCalls && sAudioMeInitialized);
+    }
+    renderActive=0;
     reset(1);sAudioMeLibraryInitialized=0;sAudioMeBootStarted=0;
     assert(OotPspAudioBackend_BootMe()==0 && bridgeLoads==1 && resets==1);
     assert(OotPspAudioBackend_BootMe()==0 && bridgeLoads==1 && resets==1);

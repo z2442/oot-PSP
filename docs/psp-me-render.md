@@ -38,16 +38,18 @@ uncached into the list. It has no kernel, VFPU or coherent cache:
 | Need | On the ME |
 |---|---|
 | VFPU transform, clip, cross product, light direction, matrix multiply, memcpy, swizzle | Scalar C paths. `test_psp_vertex_pipeline.py` compares them with the interpreted assembly |
-| GE stall updates every 12 draws | Posted in the mailbox; the driver applies them (polled every 100 µs) |
+| GE stall updates at 12 draws, 220 triangles or a sprite draw | Posted in the mailbox; the driver applies them (polled every 100 µs) |
 | List rollover, texture-cache fences, arena exhaustion, VisMono | `OotPspMeRender_CallMain`: blocking calls on Allegrex, with both caches published around them |
 | Cache maintenance | me-core range operations; invalidation always writes back first |
 | Texture stores to VRAM or texture RAM | Staged in the vertex arena, then copied by a queued GE transfer |
 | Stack buffers | The ME stack is ME-local memory below physical 4 MiB, not main RAM. Address checks that accept only main RAM (`texman_buffer_is_readable`) also accept that range on the ME. The GE must never read a stack buffer |
 | Logging, `abort`, `assert` | Logs are dropped and counted. Failures return to the ME loop, and Allegrex disables ME rendering |
 
-While the ME runs a frame, it runs pending audio jobs every 256 display-list
-commands and while it waits on Allegrex, so audio never waits for a whole
-frame.
+While ME rendering is active, AudioGen builds and mixes each synthesis job
+on Allegrex in parallel with display-list translation. This applies at both
+frame rates. The ME still checks for pending audio commands every 256
+display-list commands and while waiting on Allegrex. With ME rendering
+disabled, eligible synthesis jobs run on the ME as before.
 
 ## Memory rules
 
@@ -74,8 +76,8 @@ frame.
   reads draws with the new data, as on the N64. With 60 FPS interpolation that
   window spans the whole tick instead of one RSP task.
 - **Slower interpreter.** The ME runs scalar math at the same 333 MHz. One
-  frame takes longer on the ME than on Allegrex; the gain is overlap. If one
-  ME frame plus audio needs more than the tick, the game waits at
+  frame takes longer on the ME than on Allegrex; the gain is overlap. If the
+  render passes take longer than the tick, the game waits at
   `Graph_TaskSet00`.
 - **Faults and timeouts.** An ME fault, or a frame over 3 s, prints
   `oot-psp ME render disabled` and falls back to Allegrex rendering. Renderer

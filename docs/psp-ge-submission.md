@@ -3,9 +3,14 @@
 The GU backend publishes accumulated rendering commands after **12 draws** or
 **220 triangles**, whichever threshold is reached first. A single large draw
 publishes immediately. The SDK's `sceGuFinish` publishes any remaining tail
-before synchronization, including frames with fewer than twelve draws. Sprites
-count as two triangles per quad. Object scopes defer publication as in the SDK;
-call-list contexts continue through the ordinary SDK entry points.
+before synchronization, including frames with fewer than twelve draws.
+
+Sprites count as two triangles per quad, regardless of screen coverage.
+The ME also posts its cursor after each sprite draw so the GE can start
+large overlays while the ME prepares later commands. The driver can pick
+up several such draws in one mailbox poll. Allegrex keeps the normal
+thresholds to limit kernel calls. Both paths respect pending texture
+transfers and object scopes. Call-list contexts use the SDK entry points.
 
 `gfx_psp_submit.c` uses the command encoding and display-list cursor ABI from
 [PSPSDK](https://github.com/pspdev/pspsdk/tree/master/src/gu). Backend draw and
@@ -22,7 +27,7 @@ back one at a time: the arena is a bump allocator, so everything not yet
 visible to the GE is the single range since the last publication.
 `gfx_psp_submit_publish_vertices` writes that range back with one
 `sceKernelDcacheWritebackRange` immediately before the stall address advances:
-at the 12-draw/220-triangle threshold, in `sceGuFinish` (redirected to
+at the batch threshold, on early ME sprite publication, in `sceGuFinish` (redirected to
 `gfx_psp_submit_finish` in the backend), and before intraFont, which publishes
 through the SDK. The GE never executes past the stall address, so every draw
 still sees its vertices in RAM. A Gerudo Fortress gprof capture measured about

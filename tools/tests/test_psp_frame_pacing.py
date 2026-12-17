@@ -27,7 +27,7 @@ typedef struct { int cmdQueue,interruptQueue,cmdMsgBuf[4],interruptMsgBuf[4]; in
 #define M_GFXTASK 1
 #define ARRAY_COUNT(a) (sizeof(a)/sizeof((a)[0]))
 static u32 now,renderCost;
-static int fps=20, sample=1, queued, completed, swapped, rendered;
+static int vsync, fps=20, sample=1, queued, completed, swapped, rendered;
 static OSScTask* pending;
 static u32 renderTimes[512];
 static float fraction, renderFractions[512];
@@ -42,6 +42,7 @@ static void osSendMesg(void* q, OSMesg message, int flags) { (void)q;(void)messa
 static void osCreateMesgQueue(void* q, void* data, int count) { (void)q;(void)data;(void)count; }
 static void osViSwapBuffer(void* buffer) { (void)buffer;swapped++; }
 static void OotPspRenderer_Init(void) {}
+static int OotPspVideo_IsVSyncEnabled(void) { return vsync; }
 static int OotPspVideo_GetFrameRate(void) { return fps; }
 static int OotPspFrameInterpolation_HasSample(void) { return sample; }
 static void OotPspFrameInterpolation_SetFraction(float value) { fraction=value; }
@@ -95,6 +96,14 @@ int main(void) {
     // Disabled history (pause/UI) keeps its task cadence without redundant replays.
     reset(60,0,1000); fb.updateRate=3; sample=0; submit(); submit();
     assert(rendered==2 && renderTimes[1]==50000);
+    // With VSync the video worker owns replay pacing. This renderer stub
+    // has no swap fence, so only rendering time should elapse here.
+    reset(60,0,3000); vsync=1; sample=0; submit(); submit();
+    assert(renderTimes[1]==50000);
+    sample=1; submit();
+    assert(rendered==5 && completed==3 && renderTimes[2]==53000 && renderTimes[4]==59000);
+    vsync=0; submit();
+    assert(renderTimes[5]==62000 && renderTimes[6]==78666);
     // Non-presenting tasks neither wait nor advance the presentation clock.
     reset(60,0,1000); task.flags=0; submit(); submit();
     assert(rendered==2 && renderTimes[1]==1000 && swapped==0 && completed==2);

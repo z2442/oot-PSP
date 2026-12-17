@@ -169,20 +169,19 @@ extern void gfx_transform_vertices_vfpu(struct LoadedVertex* dest, const Vtx* so
 /* Scalar transcriptions of gfx_transform_vfpu.s and gfx_clip_vfpu.s for the
  * Media Engine, which has no VFPU. They write the same fields; reciprocals
  * are exact divisions (test_psp_vertex_pipeline.py compares them). */
-static void gfx_transform_vertices_scalar(struct LoadedVertex* dest, const Vtx* source, uint32_t count,
+static void gfx_transform_vertices_scalar(struct LoadedVertex* restrict dest, const Vtx* source, uint32_t count,
                                           const struct GfxVfpuTransformState* state) {
     const float (*m)[4] = state->model;
     const float (*p)[4] = state->projection;
 
     for (; count != 0; count--, dest++, source++) {
         const uint8_t* raw = (const uint8_t*)source;
-        int16_t ob[3];
+        const int16_t* ob = source->v.ob;
         float model[4];
         float clip[4];
         uint8_t fog = 0;
         int i;
 
-        memcpy(ob, raw, sizeof(ob));
         for (i = 0; i < 4; i++) {
             model[i] = (float)ob[0] * m[0][i] + (float)ob[1] * m[1][i] + (float)ob[2] * m[2][i] + m[3][i];
         }
@@ -305,14 +304,12 @@ typedef struct VertexColor {
 	unsigned short x, y, z;
 } VertexColor __attribute__((aligned(16)));
 
+/* Keep the hot cache keys naturally aligned on both MIPS processors. */
 struct TextureHashmapNode {
-    struct TextureHashmapNode *next;
-    
-    const uint8_t *texture_addr;
-    uint8_t fmt, siz;
-    uint16_t width, height;
+    struct TextureHashmapNode* next;
+    const uint8_t* texture_addr;
     uint32_t row_stride_bytes;
-    uint8_t source_nibble_offset;
+    uint32_t texture_id;
 #if defined(TARGET_PSP)
     uint32_t source_key;
     const uint8_t* palette_addr;
@@ -320,8 +317,9 @@ struct TextureHashmapNode {
     uint32_t last_used_frame;
     uint16_t upload_width, upload_height;
 #endif
-    
-    uint32_t texture_id;
+    uint16_t width, height;
+    uint8_t fmt, siz;
+    uint8_t source_nibble_offset;
     uint8_t cms, cmt;
     uint8_t masks, maskt;
 #if defined(TARGET_PSP)
@@ -329,7 +327,7 @@ struct TextureHashmapNode {
     bool gpu_shadow;
 #endif
     bool linear_filter;
-} __attribute__((packed, aligned(4)));
+};
 static struct {
     struct TextureHashmapNode *hashmap[1024];
     struct TextureHashmapNode pool[512];
@@ -7315,6 +7313,18 @@ static bool gfx_native_matches(const struct NativeMesh* mesh) {
     return true;
 }
 
+/* A material change before ENDDL disqualifies the whole suffix. Check
+ * opcodes before evicting a mesh or converting any of its vertices. */
+static bool gfx_native_has_mesh_suffix(const Gfx* cmd) {
+    for (unsigned int i = 0; i < NATIVE_MESH_COMMANDS; i++, cmd++) {
+        if (!gfx_is_valid_native_dl_range((uintptr_t)cmd, sizeof(*cmd))) return false;
+        const unsigned int op = cmd->words.w0 >> 24;
+        if (op == (uint8_t)G_ENDDL) return true;
+        if (op != G_VTX && op != G_TRI1 && op != G_TRI2) return false;
+    }
+    return false;
+}
+
 static bool gfx_native_build(struct NativeMesh* mesh, Gfx* cmd) {
     uint16_t slots[MAX_VERTICES];
     memset(slots, 0xff, sizeof(slots));
@@ -7439,6 +7449,7 @@ static GFX_DL_HANDLER bool gfx_native_try(Gfx** cursor) {
         }
     }
     if (!mesh) {
+        if (!gfx_native_has_mesh_suffix(*cursor)) return false;
         for (unsigned int i = 0; i < OOT_PSP_NATIVE_MESH_ENTRIES; i++) {
             struct NativeMesh* candidate = &sNativeMeshes[sNativeMeshVictim++ % OOT_PSP_NATIVE_MESH_ENTRIES];
             if (!candidate->pinned && !candidate->pending_groups) { mesh = candidate; break; }

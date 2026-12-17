@@ -156,7 +156,9 @@ int main(void) {
     Gfx dynamic_commands[3];
     memcpy(dynamic_commands,commands,sizeof(commands));
     dynamic_commands[1].words.w0=0x02000000;
+    unsigned victim=sNativeMeshVictim;
     cursor=dynamic_commands; assert(!gfx_native_try(&cursor));
+    assert(sNativeMeshVictim==victim); /* Unsupported suffixes leave cached meshes intact. */
     dynamic_commands[1]=commands[1];
     cursor=dynamic_commands; assert(gfx_native_try(&cursor)); /* Reused dynamic DL address. */
     commands[1].words.w0=(G_TRI1<<24)|(2<<8)|6;
