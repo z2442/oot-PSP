@@ -16,6 +16,9 @@ Installed layout:
 PSP/GAME/OOT_PSP/
     EBOOT.PBP
     README.txt
+    PSPSDK-LICENSE.txt
+    THIRD-PARTY-NOTICES.txt
+    COPYING.GPL-2.0.txt
     Plugins/dvemgr.prx
     data/basrom.z64       (add your own ROM)
 
@@ -32,6 +35,8 @@ Media Engine support uses PSP Media Engine Custom Core by m-c/d (mcidclan):
 https://github.com/mcidclan/psp-media-engine-custom-core
 
 Copyright (c) 2025 m-c/d
+Copyright (c) 2026 mcidclan (m-c/d, m-cid), gu-shared-list sample adaptation:
+https://github.com/mcidclan/psp-media-engine-custom-core/tree/main/samples/gu-shared-list
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
@@ -50,6 +55,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+See THIRD-PARTY-NOTICES.txt for the other third-party notices and licenses,
+and PSPSDK-LICENSE.txt and COPYING.GPL-2.0.txt for the full license texts.
 
 HOME > Video Settings > Frame Rate selects 20 FPS (default) or 60 FPS.
 Select Save video.ini to keep the setting. Game logic retains its original

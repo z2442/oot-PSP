@@ -1380,8 +1380,6 @@ static inline int texenv_set_texture(UNUSED struct ShaderProgram *prg) {
 }
 
 static inline int texenv_set_texture_color(struct ShaderProgram *prg) {
-    int mode;
-
     if (prg->cc.opt_texture_add) {
         return GU_TFX_ADD;
     }
@@ -1390,26 +1388,10 @@ static inline int texenv_set_texture_color(struct ShaderProgram *prg) {
         return GU_TFX_BLEND;
     }
 
-    /*@Hack: lord forgive me for this, but this is easier */
-    switch (prg->shader_id) {
-        case 0x0000038D: // mario's eyes
-        case 0x01045A00: // peach letter
-        case 0x01200A00: // intro copyright fade in
-            mode = GU_TFX_DECAL;
-            break;
-        case 0x00000551: // goddard
-            mode = GU_TFX_BLEND;
-            break;
-        default:
-            mode = GU_TFX_MODULATE;
-            break;
-    }
-
-    return mode;
+    return GU_TFX_MODULATE;
 }
 
 static inline int texenv_set_texture_texture(UNUSED struct ShaderProgram *prg) {
-    /*@Note: hack shader 0x1A00A6F for Bowser/Peach Paintings (still broken, but just fixed on peach)*/
     return GU_TFX_DECAL;
 }
 
@@ -1464,17 +1446,8 @@ static void gfx_scegu_apply_shader(struct ShaderProgram *prg) {
 #endif
 
     if (prg->num_inputs) {
-        // have colors
-        // TODO: more than one color (maybe glSecondaryColorPointer?)
-        // HACK: if there's a texture and two colors, one of them is likely for speculars or some shit
-        // (see mario head)
-        //       if there's two colors but no texture, the real color is likely the second one
-        /*
-        const int hack = (prg->num_inputs > 1) * (4 - (int)prg->texture_used[0]);
-        glEnableClientState(GL_COLOR_ARRAY);
-        glColorPointer(4, GL_FLOAT, cur_buf_stride, ofs + hack);
-        ofs += 4 * prg->num_inputs;
-        */
+        // Multiple vertex colors are currently handled through the combined
+        // vertex layout in gfx_fast3d.c.
     }
 
     if (prg->shader_id & SHADER_OPT_TEXTURE_EDGE) {

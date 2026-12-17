@@ -1,0 +1,205 @@
+OOT PSP Port - Third-Party Notices
+==================================
+
+This package contains the compiled PSP port and its DVE module. It does not
+contain a game ROM or converted game assets. The user must supply their own
+big-endian, compressed NTSC 1.0 ROM (CRC32 CD16C529); the port builds its game
+data from that ROM on first launch.
+
+The port is built from the zeldaret/oot decompilation and the z2442/oot-PSP
+project. It also contains or links the third-party components listed below.
+The notices and license terms for those components follow.
+
+
+PSPSDK and PSP SDK components
+-----------------------------
+Portions of this software are based on the PlayStation Portable Software
+Development Kit (PSPSDK). Copyright (c) 2005 adresd, Marcus R. Brown, James
+Forshaw, John Kelley, Jesper Svennevid. All rights reserved.
+See PSPSDK-LICENSE.txt for the full BSD 3-clause license terms.
+
+Additional PSPSDK-derived helpers included in this source tree:
+  pspmath.h / VFPU math routines
+    Copyright (c) 2007 Steve Galatis
+    Copyright (c) 2007 Christophe Avoinme
+  psp_texture_manager.c / psp_texture_manager.h
+    Copyright (c) 2020 Hayden Kowalchuk
+    BSD 3-clause license.
+
+BSD 3-Clause License (for the components listed above):
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holders nor the names of their
+   contributors may be used to endorse or promote products derived from this
+   software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+
+zlib
+----
+Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
+
+This software is provided 'as-is', without any express or implied warranty.
+In no event will the authors be held liable for any damages arising from the
+use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software in a
+   product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+Jean-loup Gailly        Mark Adler
+
+
+Independent JPEG Group (libjpeg)
+--------------------------------
+This software is based in part on the work of the Independent JPEG Group.
+
+The authors make NO WARRANTY or representation, either express or implied,
+with respect to this software, its quality, accuracy, merchantability, or
+fitness for a particular purpose. This software is provided "AS IS", and you,
+its user, assume the entire risk as to its quality and accuracy.
+
+This software is copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding.
+All Rights Reserved except as specified below.
+
+Permission is hereby granted to use, copy, modify, and distribute this
+software (or portions thereof) for any purpose, without fee, subject to these
+conditions:
+(1) If any part of the source code for this software is distributed, then
+this README file must be included, with this copyright and no-warranty notice
+unaltered; and any additions, deletions, or changes to the original files
+must be clearly indicated in accompanying documentation.
+(2) If only executable code is distributed, then the accompanying
+documentation must state that "this software is based in part on the work of
+the Independent JPEG Group".
+(3) Permission for use of this software is granted only if the user accepts
+full responsibility for any undesirable consequences; the authors accept
+NO LIABILITY for damages of any kind.
+
+These conditions apply to any software derived from or based on the IJG code,
+not just to the unmodified library. If you use our work, you ought to
+acknowledge us.
+
+Permission is NOT granted for the use of any IJG author's name or company
+name in advertising or publicity relating to this software or products
+derived from it. This software may be referred to only as "the Independent
+JPEG Group's software".
+
+
+Media Engine custom core and gu-shared-list sample
+--------------------------------------------------
+Media Engine support uses PSP Media Engine Custom Core by m-c/d (mcidclan):
+https://github.com/mcidclan/psp-media-engine-custom-core
+
+Copyright (c) 2025 m-c/d
+Copyright (c) 2026 mcidclan (m-c/d, m-cid) - gu-shared-list sample adaptation:
+https://github.com/mcidclan/psp-media-engine-custom-core/tree/main/samples/gu-shared-list
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Fast3D renderer lineage (n64-fast3d-engine)
+-------------------------------------------
+Copyright (c) 2020 Emill, MaikelChan
+
+Redistribution and use in source forms, with or without modification, are
+permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form are not allowed except in cases where the
+   binary contains no assets you do not have the right to distribute.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+
+Irrlicht Engine clipping code
+-----------------------------
+The polygon clipping code in gfx_fast3d.c was taken from The Irrlicht Engine.
+See http://irrlicht.sourceforge.net/ for more information.
+Copyright (C) 2002-2006 Nikolaus Gebhardt/Alten Thomas
+
+The Irrlicht Engine License:
+This software is provided 'as-is', without any express or implied warranty.
+In no event will the authors be held liable for any damages arising from the
+use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software in a
+   product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+
+DaedalusX64 / mupen-psp Media Engine code (GPL version 2)
+---------------------------------------------------------
+Parts of the Media Engine support and VFPU memory-copy routines follow or
+adapt the DaedalusX64 / mupen-psp Media Engine renderer. Those parts are
+distributed under the GNU General Public License, version 2. The complete
+license text is included in COPYING.GPL-2.0.txt.
+
+The corresponding source code is the project source tree from
+https://github.com/z2442/oot-PSP and https://github.com/zeldaret/oot,
+with the PSP changes documented in docs/psp-port-audit.md.
+
+
+Original icon
+-------------
+The EBOOT icon (ICON0.PNG) is original artwork created for this port. It does
+not use Nintendo artwork, logos, characters, or game assets.

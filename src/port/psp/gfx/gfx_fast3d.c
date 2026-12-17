@@ -3974,18 +3974,20 @@ static bool gfx_hud_anchor_enabled(void);
 
 static inline __attribute__((always_inline)) void gfx_apply_projection_matrix(void) {
     float projection[4][4];
+    float anchorOffset = 0.0f;
 
-    if (!gfx_hud_anchor_enabled() || !sHudViewportFullscreen) {
+    if (!sHudViewportFullscreen) {
         gfx_upload_projection_matrix(rsp.P_matrix);
         return;
     }
 
     memcpy(projection, rsp.P_matrix, sizeof(projection));
-    {
-        for (size_t i = 0; i < 4; i++) {
-            projection[i][0] = (projection[i][0] * sNdcAspectScale) +
-                               (projection[i][3] * sHudAnchorOffsetNdc);
-        }
+    if (gfx_hud_anchor_enabled()) {
+        anchorOffset = sHudAnchorOffsetNdc;
+    }
+    for (size_t i = 0; i < 4; i++) {
+        projection[i][0] = (projection[i][0] * sNdcAspectScale) +
+                           (projection[i][3] * anchorOffset);
     }
 
     gfx_upload_projection_matrix(projection);
@@ -4089,12 +4091,13 @@ static bool gfx_hud_anchor_enabled(void) {
 }
 
 static inline float gfx_transform_clip_x(float x, float w) {
-    /* Match gfx_apply_projection_matrix exactly. World and sub-viewport
-     * geometry use the original projection on GU; only anchored fullscreen
-     * HUD geometry receives the aspect/anchor adjustment. A wider CPU clip
-     * volume leaves crossing road overlays to the GE's coarse clipping. */
-    if (gfx_hud_anchor_enabled() && sHudViewportFullscreen) {
-        return x * sNdcAspectScale + sHudAnchorOffsetNdc * w;
+    /* Match gfx_apply_projection_matrix exactly. Fullscreen world and HUD
+     * geometry receive the horizontal aspect scale; anchored fullscreen HUD
+     * geometry also receives its anchor offset. Sub-viewport geometry keeps
+     * the original projection. */
+    if (sHudViewportFullscreen) {
+        const float anchorOffset = gfx_hud_anchor_enabled() ? sHudAnchorOffsetNdc * w : 0.0f;
+        return x * sNdcAspectScale + anchorOffset;
     }
     return x;
 }
@@ -4228,7 +4231,7 @@ static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
             d->decal_lifted = gfx_lift_floor_decal(d, sClipProjection);
         }
         float w = d->_w;
-        /* sClipProjection already contains the effective HUD adjustment. */
+        /* sClipProjection already contains the effective aspect/anchor adjustment. */
         float x = d->_x;
         const float y = d->_y;
         const float z = d->_z;
