@@ -96,6 +96,24 @@ int main(void) {
     OotPspVideo_Init("EBOOT.PBP"); // No configuration: VSync is on.
     assert(OotPspVideo_IsVSyncEnabled());
     assert(OotPspVideo_GetFrameRate()==20);
+    assert(strcmp(OotPspVideo_GetAspectName(),"16:9")==0);
+    sVideoSelectedIndex=OOT_PSP_VIDEO_MENU_ROW_ASPECT;
+    OotPspHomeMenu_AdjustVideoRow(1);
+    assert(strcmp(OotPspVideo_GetAspectName(),"16:9 Stretch")==0);
+    assert(!OotPspVideo_IsStretchActive());
+    OotPspVideo_CommitMode();
+    assert(OotPspVideo_IsStretchActive());
+    OotPspVideoMode mode;
+    OotPspVideo_GetActiveMode(&mode);
+    assert(mode.viewportWidth==480 && mode.viewportHeight==272);
+    OotPspHomeMenu_ActivateVideoRow();
+    assert(strcmp(OotPspVideo_GetAspectName(),"4:3")==0 && OotPspVideo_IsStretchActive());
+    OotPspHomeMenu_AdjustVideoRow(-1);
+    assert(OotPspVideo_Save()==0);
+    OotPspVideo_Init("EBOOT.PBP");
+    assert(OotPspVideo_IsStretchActive());
+    OotPspHomeMenu_AdjustVideoRow(-1);
+    assert(strcmp(OotPspVideo_GetAspectName(),"16:9")==0);
     sVideoSelectedIndex=OOT_PSP_VIDEO_MENU_ROW_FPS;
     OotPspHomeMenu_AdjustVideoRow(1); assert(OotPspVideo_GetFrameRate()==60);
     OotPspHomeMenu_ActivateVideoRow(); assert(OotPspVideo_GetFrameRate()==20);

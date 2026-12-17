@@ -40,6 +40,7 @@
 #include "oot_psp_memory.h"
 #if defined(TARGET_PSP)
 #include "oot_psp_performance.h"
+#include "oot_psp_video.h"
 #include "oot_psp_video_thread.h"
 #include "gfx_psp_me_tex.h"
 #endif
@@ -529,6 +530,7 @@ static bool dropped_frame;
 static const struct RGBA white_color = {0xff, 0xff, 0xff, 0xff};
 static OotPspHudAnchor sHudAnchor;
 static bool sHudViewportFullscreen = true;
+static bool sStretchWorld;
 static float sNdcAspectScale = 1.0f;
 static float sWidescreenMarginPixels;
 static float sHudAnchorOffsetPixels;
@@ -3970,11 +3972,16 @@ static inline void gfx_upload_projection_matrix(const float matrix[4][4]) {
 
 static bool gfx_hud_anchor_enabled(void);
 
+static inline bool gfx_should_adjust_projection(void) {
+    // Stretch keeps the original world projection but preserves anchored HUD proportions.
+    return sHudViewportFullscreen && (!sStretchWorld || gfx_hud_anchor_enabled());
+}
+
 static inline __attribute__((always_inline)) void gfx_apply_projection_matrix(void) {
     float projection[4][4];
     float anchorOffset = 0.0f;
 
-    if (!sHudViewportFullscreen) {
+    if (!gfx_should_adjust_projection()) {
         gfx_upload_projection_matrix(rsp.P_matrix);
         return;
     }
@@ -4089,11 +4096,7 @@ static bool gfx_hud_anchor_enabled(void) {
 }
 
 static inline float gfx_transform_clip_x(float x, float w) {
-    /* Match gfx_apply_projection_matrix exactly. Fullscreen world and HUD
-     * geometry receive the horizontal aspect scale; anchored fullscreen HUD
-     * geometry also receives its anchor offset. Sub-viewport geometry keeps
-     * the original projection. */
-    if (sHudViewportFullscreen) {
+    if (gfx_should_adjust_projection()) {
         const float anchorOffset = gfx_hud_anchor_enabled() ? sHudAnchorOffsetNdc * w : 0.0f;
         return x * sNdcAspectScale + anchorOffset;
     }
@@ -4105,6 +4108,9 @@ static void gfx_update_screen_metrics(void) {
     const float height = gfx_current_dimensions.height != 0 ? (float)gfx_current_dimensions.height : 1.0f;
     float margin = (width - (height * (4.0f / 3.0f))) * 0.5f;
 
+#if defined(TARGET_PSP)
+    sStretchWorld = OotPspVideo_IsStretchActive();
+#endif
     gfx_current_dimensions.aspect_ratio = width / height;
     sNdcAspectScale = width != 0.0f ? (height * (4.0f / 3.0f)) / width : 1.0f;
 

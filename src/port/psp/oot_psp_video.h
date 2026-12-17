@@ -19,6 +19,8 @@ typedef enum OotPspVideoResolution {
 typedef enum OotPspVideoAspect {
     OOT_PSP_VIDEO_ASPECT_4_3 = 0,
     OOT_PSP_VIDEO_ASPECT_16_9 = 1,
+    OOT_PSP_VIDEO_ASPECT_16_9_STRETCH,
+    OOT_PSP_VIDEO_ASPECT_COUNT,
 } OotPspVideoAspect;
 
 typedef struct OotPspVideoMode {
@@ -49,6 +51,7 @@ void OotPspVideo_CycleResolution(int direction);
 void OotPspVideo_CycleAspect(int direction);
 int OotPspVideo_GetFrameRate(void);
 void OotPspVideo_SetFrameRate(int fps);
+int OotPspVideo_IsStretchActive(void);
 int OotPspVideo_IsVSyncEnabled(void);
 void OotPspVideo_SetVSyncEnabled(int enabled);
 const char* OotPspVideo_GetOutputName(void);

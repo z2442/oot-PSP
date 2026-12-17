@@ -25,8 +25,11 @@ or later system the module stays loaded for the session, even when no cable was
 present during startup.
 
 Press HOME and open **Video Settings** to choose LCD or TV output, 480i or
-480p, and a 4:3 or 16:9 viewport. Composite cables are limited to 480i;
-component cables can use either TV resolution. **Apply video mode** changes the
+480p, and an aspect ratio. **4:3** keeps the original framing. **16:9** (default)
+shows more of the world horizontally. **16:9 Stretch** fills the wide viewport
+with the original view and keeps the anchored HUD proportional. TV 240p is
+fixed at 4:3. Composite cables support 480i and 240p. Component cables also
+support 480p. **Apply video mode** changes the
 current session, while **Save video.ini** writes the selection beside
 `EBOOT.PBP` for later launches. TV output remains unavailable on a PSP-1000, if
 no cable is detected, or if `Plugins/dvemgr.prx` is missing.
