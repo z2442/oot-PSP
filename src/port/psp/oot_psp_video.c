@@ -11,6 +11,11 @@
 
 static OotPspVideoOutput sOotPspVideoOutput;
 static OotPspVideoResolution sOotPspVideoResolution;
+static const char* const sAspectNames[OOT_PSP_VIDEO_ASPECT_COUNT] = {
+    [OOT_PSP_VIDEO_ASPECT_4_3] = "4:3",
+    [OOT_PSP_VIDEO_ASPECT_16_9] = "16:9",
+    [OOT_PSP_VIDEO_ASPECT_16_9_STRETCH] = "16:9 Stretch",
+};
 static OotPspVideoAspect sOotPspVideoAspect;
 static int sOotPspVideoVSync = 1;
 static int sOotPspVideoFrameRate = 20;
@@ -167,8 +172,13 @@ void OotPspVideo_Init(const char* executablePath) {
                 sOotPspVideoResolution = OOT_PSP_VIDEO_RESOLUTION_480P;
             }
         } else if (OotPspVideo_StrIcmp(key, "aspect") == 0) {
-            sOotPspVideoAspect = (OotPspVideo_StrIcmp(value, "4:3") == 0) ? OOT_PSP_VIDEO_ASPECT_4_3
-                                                                          : OOT_PSP_VIDEO_ASPECT_16_9;
+            sOotPspVideoAspect = OOT_PSP_VIDEO_ASPECT_16_9;
+            for (int i = 0; i < OOT_PSP_VIDEO_ASPECT_COUNT; i++) {
+                if (OotPspVideo_StrIcmp(value, sAspectNames[i]) == 0) {
+                    sOotPspVideoAspect = (OotPspVideoAspect)i;
+                    break;
+                }
+            }
         } else if (OotPspVideo_StrIcmp(key, "fps") == 0) {
             OotPspVideo_SetFrameRate(OotPspVideo_StrIcmp(value, "60") == 0 ? 60 : 20);
         } else if (OotPspVideo_StrIcmp(key, "vsync") == 0) {
@@ -186,7 +196,7 @@ void OotPspVideo_Init(const char* executablePath) {
         (sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_480P)) {
         sOotPspVideoResolution = OOT_PSP_VIDEO_RESOLUTION_480I;
     }
-    if (sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_240P) {
+    if (sOotPspVideoOutput == OOT_PSP_VIDEO_OUTPUT_TV && sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_240P) {
         sOotPspVideoAspect = OOT_PSP_VIDEO_ASPECT_4_3;
     }
     OotPspVideo_CommitMode();
@@ -208,7 +218,7 @@ int OotPspVideo_Save(void) {
                          : ((sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_240P) ? "240p" : "480p");
     length = snprintf(buffer, sizeof(buffer), "[video]\noutput = %s\nresolution = %s\naspect = %s\nvsync = %s\nfps = %d\n",
                       (sOotPspVideoOutput == OOT_PSP_VIDEO_OUTPUT_TV) ? "tv" : "lcd", resolutionName,
-                      (sOotPspVideoAspect == OOT_PSP_VIDEO_ASPECT_4_3) ? "4:3" : "16:9",
+                      sAspectNames[sOotPspVideoAspect],
                       sOotPspVideoVSync ? "on" : "off", sOotPspVideoFrameRate);
     if ((length < 0) || ((size_t)length >= sizeof(buffer))) {
         return -1;
@@ -280,12 +290,15 @@ void OotPspVideo_CycleResolution(int direction) {
 }
 
 void OotPspVideo_CycleAspect(int direction) {
-    (void)direction;
-    if (sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_240P) {
+    const int count = OOT_PSP_VIDEO_ASPECT_COUNT;
+    if (sOotPspVideoOutput == OOT_PSP_VIDEO_OUTPUT_TV && sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_240P) {
         return;
     }
-    sOotPspVideoAspect = (sOotPspVideoAspect == OOT_PSP_VIDEO_ASPECT_4_3) ? OOT_PSP_VIDEO_ASPECT_16_9
-                                                                          : OOT_PSP_VIDEO_ASPECT_4_3;
+    sOotPspVideoAspect = (OotPspVideoAspect)((sOotPspVideoAspect + (direction < 0 ? count - 1 : 1)) % count);
+}
+
+int OotPspVideo_IsStretchActive(void) {
+    return sOotPspVideoActiveAspect == OOT_PSP_VIDEO_ASPECT_16_9_STRETCH;
 }
 
 int OotPspVideo_GetFrameRate(void) {
@@ -333,7 +346,7 @@ const char* OotPspVideo_GetAspectName(void) {
         (sOotPspVideoResolution == OOT_PSP_VIDEO_RESOLUTION_240P)) {
         return "4:3 (fixed)";
     }
-    return (sOotPspVideoAspect == OOT_PSP_VIDEO_ASPECT_4_3) ? "4:3" : "16:9";
+    return sAspectNames[sOotPspVideoAspect];
 }
 
 static void OotPspVideo_ResolveMode(OotPspVideoOutput output, OotPspVideoResolution resolution,

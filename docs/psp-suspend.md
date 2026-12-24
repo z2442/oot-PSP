@@ -87,8 +87,9 @@ complete before the audio workers resume. Its interrupt must actually reach
 the completion semaphore before later commands trust that semaphore. If
 delivery fails, recovery rebuilds the owned main-CPU handler and tests again.
 If firmware still cannot deliver completion interrupts, command waits yield
-for 1 ms between shared-state checks. Command construction and mixing remain
-on the ME. Failed verification keeps audio workers paused, and retries do not
+for 1 ms between shared-state checks. AudioGen resumes CPU synthesis
+when the ME renders. Otherwise eligible jobs return to the ME.
+Failed verification keeps audio workers paused, and retries do not
 clear a still-running probe until the processor is held in reset.
 
 Normal playback rechecks shared command state every 10 ms during semaphore

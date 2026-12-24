@@ -21,6 +21,9 @@ stubs = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "oot_psp_me_render.h"
+static int onMe;
+#define OotPspMeRender_OnMe() onMe
 #include "gfx_psp_submit.c"
 // Media Engine texture jobs: a queued job holds the stall at its gate until
 // it completes; full publications drain; list restarts reset the queue.
@@ -132,6 +135,18 @@ int main(void) {
     reset();
     for (int i=0;i<11;i++) gfx_psp_submit_draw_array(GU_SPRITES,0,20,NULL,NULL);
     assert(updates==1 && publishedWords==11); // Sprite quads count as two triangles.
+    reset();onMe=1;
+    draw(3);assert(!updates);
+    texGate=gu_list->current;
+    gfx_psp_submit_draw_array(GU_SPRITES,0,2,NULL,NULL);
+    assert(updates==1 && published==texGate && sPendingDraws==2);
+    texGate=NULL;gu_object_stack_depth=1;
+    gfx_psp_submit_draw_array(GU_SPRITES,0,2,NULL,NULL);
+    assert(updates==1);
+    gu_object_stack_depth=0;
+    gfx_psp_submit_draw_array(GU_SPRITES,0,2,NULL,NULL);
+    assert(updates==2 && published==gu_list->current && sPendingDraws==0);
+    onMe=0;
     reset();
     gfx_psp_submit_draw_array(GU_TRIANGLES,0x987654,6,(void*)0x09876540,(void*)0x089abc00);
     const unsigned expected[]={0x12987654,0x10090000,0x02876540,0x10080000,0x019abc00,0x04030006};

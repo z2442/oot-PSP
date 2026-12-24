@@ -208,10 +208,15 @@ void gfx_psp_submit_draw_array(int primitive, int format, int count, const void*
 
     sPendingDraws++;
     sPendingTriangles += TriangleCount(primitive, count);
+    /* A screen-sized sprite counts as just two triangles. Give the GE
+     * those draws early on the ME, where the driver coalesces mailbox
+     * updates. Allegrex submissions still batch the kernel calls. */
+    const int publishSprite = primitive == GU_SPRITES && OotPspMeRender_OnMe();
     if (gu_object_stack_depth == 0 &&
-        (sPendingDraws >= GFX_PSP_GE_BATCH_DRAWS || sPendingTriangles >= GFX_PSP_GE_BATCH_TRIANGLES)) {
+        (publishSprite || sPendingDraws >= GFX_PSP_GE_BATCH_DRAWS ||
+         sPendingTriangles >= GFX_PSP_GE_BATCH_TRIANGLES)) {
         /* Stop short of a texture transfer whose ME job is still running; the
-         * counters stay above threshold, so the next draw retries. */
+         * pending counts carry over until a later draw or the finish. */
         unsigned int* limit = gfx_psp_me_tex_stall_limit(cursor);
 
         gfx_psp_submit_writeback_vertices();

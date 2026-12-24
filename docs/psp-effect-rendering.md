@@ -50,10 +50,14 @@ tint option bits together encode addition; either bit on its own keeps the
 existing primitive/environment or shade tint mode.
 
 Ground paths in Hyrule Field and Hyrule Castle use overlays. CPU frustum
-clipping now uses the same horizontal projection as GU: aspect/anchor
-adjustments apply only to anchored fullscreen HUD geometry. World geometry
-retains the existing GU projection, and native meshes materialize their
-vertices in that same clip space. Near-plane rejection (`z < -w`) clips
+clipping uses the same horizontal projection as GU: fullscreen world and HUD
+geometry receive the viewport aspect scale, and anchored fullscreen HUD
+geometry also receives its horizontal anchor offset. Sub-viewport geometry
+keeps its original projection, and native meshes materialize their vertices in
+that same clip space. In 16:9 mode, the 3D world widens its horizontal view
+to show more of the scene. With `aspect = 16:9 Stretch`, the world uses the
+original projection across the wide viewport. Anchored HUD geometry retains
+its aspect scale and offset in both modes. Near-plane rejection (`z < -w`) clips
 against `-z - w`, while far-plane rejection (`z > w`) clips against `z - w`.
 This prevents crossing ground overlays from reaching GU with vertices
 outside the view volume.

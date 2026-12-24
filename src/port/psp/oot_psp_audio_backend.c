@@ -1529,13 +1529,10 @@ void OotPspAudioBackend_SubmitSynthesis(Acmd* cmdList, s16* aiBuffer, s32 aiFram
         return;
     }
 
-    if (!sAudioMeInitialized) {
-        OotPspAudioBackend_RunSynthesisCpu(cmdList, aiBuffer, aiFrames, queueWritePos);
-        OotPspAudioBackend_UnlockMe();
-        return;
-    }
-
-    if (!AudioSynth_CanBuildCommandsOnMe()) {
+    /* A synthesis job on the ME interrupts display-list translation. While
+     * it renders, use the AudioGen thread to build and mix in parallel.
+     * The wait above retires any previous ME job before changing owners. */
+    if (!sAudioMeInitialized || OotPspMeRender_IsActive() || !AudioSynth_CanBuildCommandsOnMe()) {
         OotPspAudioBackend_RunSynthesisCpu(cmdList, aiBuffer, aiFrames, queueWritePos);
         OotPspAudioBackend_UnlockMe();
         return;

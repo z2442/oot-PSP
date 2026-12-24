@@ -208,13 +208,20 @@ static void SchedPsp_ProcessGfxTask(OSScTask* task, const OotPspMeRenderTaskStat
     /* Keep the original simulation interval. Only replay the immutable
      * display list; game and draw callbacks must run once per tick. */
     const u32 passes = presents && OotPspVideo_GetFrameRate() == 60 && state->interpolationValid ? updateRate : 1;
+    /* The video worker retires the previous queued swap before queuing
+     * another. Let that fence pace interpolated frames at the panel rate.
+     * A second timer would waste the spare buffer after a slow pass. */
+    const int displayPaced = passes > 1 && OotPspVideo_IsVSyncEnabled();
     u32 pass;
 
     OotPspRenderer_SetTaskSegments(state->segments);
     OotPspFrameInterpolation_BindRender(state->interpolationCurrent, state->interpolationPrevious,
                                         state->interpolationValid);
+    if (displayPaced) {
+        SchedPsp_ResetGfxPacing();
+    }
     for (pass = 0; pass < passes; pass++) {
-        if (presents) {
+        if (presents && !displayPaced) {
 #if defined(OOTDEBUG)
             const u64 paceStartUsec = OotPspPerformance_Now();
 #endif

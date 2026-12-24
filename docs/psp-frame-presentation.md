@@ -39,15 +39,22 @@ vertex deformation, colors and HUD animation still advance at their original
 simulation cadence. Matrix blending is linear, so extreme rotations snap rather
 than blend through a collapsed pose. Intermediate presentations introduce up to
 two VIs of visual delay relative to the current simulation sample. 60 FPS is a
-target: expensive scenes can run slower on hardware. Missed deadlines rebase
-without running catch-up simulation ticks.
+target. Expensive scenes can run slower on hardware.
+
+With VSync on, the video worker paces interpolated frames by waiting for
+the previous queued swap to reach the display. The scheduler can start
+preparing the next frame as soon as a buffer is available. Native single-pass
+tasks and VSync-off rendering use the microsecond timer. Returning to timed
+presentation starts a fresh deadline, so time spent waiting for the display
+never produces catch-up simulation ticks.
 
 ## Buffer ownership
 
 The game thread publishes each tick's audio requests before translating its
 completed display list into GE commands. AudioGen continues at its independent
-60 Hz cadence, preparing sequence/control state on Allegrex and submitting
-command construction and mixing to the ME.
+60 Hz cadence. While the ME renders, AudioGen prepares sequences, builds
+commands and mixes on Allegrex. When ME rendering is inactive, AudioGen
+can submit command construction and mixing to the ME.
 
 After `sceGuFinish`, the `OOT PSP Video` thread owns GE completion and
 presentation, including vblank waits and 480i field conversion. Submission

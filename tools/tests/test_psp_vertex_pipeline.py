@@ -291,7 +291,7 @@ struct LoadedVertex {
     uint8_t clip_rej; uint8_t fog_alpha; uint16_t decal_lifted; float normal[3]; uint32_t lighting;
 } __attribute__((packed, aligned(16)));
 typedef char size_check[sizeof(struct LoadedVertex) == 64 ? 1 : -1];
-typedef struct { int16_t ob[3]; uint16_t flag; int16_t tc[2]; uint8_t cn[4]; } Vtx;
+typedef struct { struct { int16_t ob[3]; uint16_t flag; int16_t tc[2]; uint8_t cn[4]; } v; } Vtx;
 struct GfxVfpuTransformState {
     const float (*model)[4]; const float (*projection)[4]; float fog_mul; float fog_offset;
     uint32_t fog_enabled; uint32_t lighting_enabled;
@@ -347,9 +347,13 @@ with tempfile.TemporaryDirectory(prefix="oot-me-scalar-") as directory:
     scalar_transforms = 0
     for fog in (0, 1):
         for lighting in (0, 1):
-            for count in (0, 1, 5, 64):
+            for count in (0, 1, 5, 64, 32, 31):
                 m = Machine()
                 model = [rng.uniform(-2, 2) for _ in range(16)]
+                if count in (32, 31):
+                    model = [float(i % 5 == 0) for i in range(16)]
+                    if count == 31:
+                        model[14] = 2.0  # Translation changes position but leaves normals intact.
                 projection = [rng.uniform(-2, 2) for _ in range(16)]
                 fog_mul, fog_offset = rng.uniform(-300, 300), rng.uniform(-300, 300)
                 m.store(0x4000, "16f", *model)

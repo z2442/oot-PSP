@@ -28,7 +28,7 @@ struct LoadedVertex {
     float x,y,z,w,_x,_y,_z,_w,u,v; struct RGBA color;
     uint8_t clip_rej,fog_alpha; uint16_t padding; float normal[3]; uint32_t lighting;
 };
-static bool anchored,sHudViewportFullscreen;
+static bool anchored,sHudViewportFullscreen,sStretchWorld;
 static float sNdcAspectScale,sHudAnchorOffsetNdc,uploaded[4][4];
 static float sUploadedProjection[4][4],sClipProjection[4][4];
 static bool sUploadedProjectionValid;
@@ -88,19 +88,27 @@ int main(void) {
     // The actual load-time clip X must match the projection uploaded to GU
     // for world geometry, fullscreen anchored HUD and sub-viewport HUD.
     const float aspects[]={1,272.0f*(4.0f/3)/480,480.0f*(4.0f/3)/720};
-    for (unsigned mode=0;mode<4;mode++) for (unsigned ratio=0;ratio<3;ratio++) {
+    for (unsigned mode=0;mode<8;mode++) for (unsigned ratio=0;ratio<3;ratio++) {
+        sStretchWorld=mode&4;
         anchored=mode&1;sHudViewportFullscreen=mode&2;sNdcAspectScale=aspects[ratio];sHudAnchorOffsetNdc=0.2f;
         memset(rsp.P_matrix,0,sizeof(rsp.P_matrix));
         for (unsigned i=0;i<4;i++) rsp.P_matrix[i][i]=1;
         gfx_apply_projection_matrix();
+        // Stretch skips aspect correction for the world, keeping the HUD anchored.
+        float expectedScale=((mode&2) && (!(mode&4) || (mode&1))) ? aspects[ratio] : 1.0f;
+        float expectedOffset=((mode&2) && (mode&1)) ? 0.2f : 0.0f;
+        assert(fabsf(uploaded[0][0]-expectedScale)<0.0001f);
+        assert(fabsf(uploaded[3][0]-expectedOffset)<0.0001f);
         for (int step=-24;step<=24;step++) {
             float modelX=step/20.0f;
             const float (*cpu)[4]=cpu_projection();
             struct LoadedVertex d={._x=modelX*cpu[0][0]+cpu[3][0],._w=1};
             float gpuX=modelX*uploaded[0][0]+uploaded[3][0];
             assert(fabsf(loaded_x(&d)-gpuX)<0.000001f);
+            assert(fabsf(gfx_transform_clip_x(modelX,1.0f)-gpuX)<0.00005f);
         }
     }
+    sStretchWorld=false;
     // Matrix-command truncation matters when camera offsets cancel large
     // world coordinates. These positions come from Hyrule Field road meshes.
     // Keep full source precision for later matrix multiplication/cache keys.

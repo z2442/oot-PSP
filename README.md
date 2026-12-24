@@ -27,6 +27,15 @@ This is a WIP **decompilation** of ***The Legend of Zelda: Ocarina of Time***. T
 
 ## PSP builds
 
+The native PSP port in `src/port/psp/`, `tools/psp_*`, `assets/psp/` and the
+`psp-port` build target comes from the public
+[z2442/oot-PSP](https://github.com/z2442/oot-PSP) project (upstream commit
+`afc762c4d1a30a4f71411720be486c035af3de35`), integrated onto this checkout.
+
+Review findings, host-test requirements, and unresolved license issues are
+recorded in [docs/psp-port-audit.md](docs/psp-port-audit.md). Treat the license
+items there as blockers before redistributing a build.
+
 The [PSP build workflow](.github/workflows/psp-build.yml) runs `./psp.sh` for
 NTSC 1.0 (US) on pushes, pull requests, and manual **Run workflow** requests.
 It uses the pinned PSPDEV `v20261001` toolchain and the Media Engine library
