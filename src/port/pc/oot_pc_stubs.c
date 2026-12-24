@@ -17,12 +17,12 @@
 #include <string.h>
 
 /* The asset snapshot uses N64 word and matrix sizes even on LP64 hosts. */
-_Static_assert(sizeof(s32) == 4 && sizeof(u32) == 4 && sizeof(Mtx) == 64 && sizeof(Gfx) == 16,
+_Static_assert(sizeof(s32) == 4 && sizeof(u32) == 4 && sizeof(Mtx) == 64 && sizeof(Gfx) == 2 * sizeof(uintptr_t),
                "Unexpected PC asset layout");
 
 /* --- libc functions newlib provides on the PSP but the MinGW CRT does not --- */
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(TARGET_VITA)
 void bcopy(const void* src, void* dst, unsigned int size) {
     memmove(dst, src, size);
 }

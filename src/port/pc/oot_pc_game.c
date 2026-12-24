@@ -482,7 +482,7 @@ void OotPcGame_Init(void) {
     memset(gSegments, 0, sizeof(gSegments));
 
     if (!OotPcMemory_IsHigh(sFramebuffers) || !OotPcMemory_IsHigh(&gSegments)) {
-        OotPc_Fatal("The executable was loaded below 4 GiB; the PC port requires a high image base.");
+        OotPc_Fatal("Game memory overlaps the reserved address range for asset handles.");
     }
     sSystemHeap = OotPcMemory_AllocHigh(OOT_PC_SYSTEM_HEAP_SIZE);
     if (sSystemHeap == NULL) {

@@ -27,6 +27,7 @@ preamble = r'''
 #include <string.h>
 #include <math.h>
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define HALF_SCREEN_WIDTH 160
 #define HALF_SCREEN_HEIGHT 120
 #define GFX_DL_HANDLER
@@ -60,7 +61,7 @@ static struct {
 static TextureTileState* gfx_get_texture_tile(int slot) { return &rdp.texture_tile[slot]; }
 '''
 preparation = section("static inline float gfx_texture_shift_scale(",
-                      "#if defined(TARGET_PSP)\nstatic void gfx_prepare_flame_atlas_coord_state(")
+                      "#if GFX_PSP_GE\nstatic void gfx_prepare_flame_atlas_coord_state(")
 # Include the former fitting helper when checking this test against old code.
 helper = ""
 if "static GFX_DL_HANDLER void gfx_apply_unmasked_texture_axis(" in source:

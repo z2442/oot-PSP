@@ -3724,12 +3724,18 @@ void KaleidoScope_LoadDungeonMap(PlayState* play) {
     s32 pad;
 #endif
 
+    /* Desktop packs each half on a 16-byte boundary. Vita retains the ROM stride. */
+#if PLATFORM_PC && !defined(TARGET_VITA)
+    const size_t mapStride = ALIGN16(MAP_48x85_TEX_SIZE);
+#else
+    const size_t mapStride = MAP_48x85_TEX_SIZE;
+#endif
     DMA_REQUEST_SYNC(interfaceCtx->mapSegment,
-                     (uintptr_t)_map_48x85_staticSegmentRomStart + ((R_MAP_TEX_INDEX + 0) * MAP_48x85_TEX_SIZE),
+                     (uintptr_t)_map_48x85_staticSegmentRomStart + ((R_MAP_TEX_INDEX + 0) * mapStride),
                      MAP_48x85_TEX_SIZE, "../z_kaleido_scope_PAL.c", 3467);
 
     DMA_REQUEST_SYNC(interfaceCtx->mapSegment + ALIGN16(MAP_48x85_TEX_SIZE),
-                     (uintptr_t)_map_48x85_staticSegmentRomStart + ((R_MAP_TEX_INDEX + 1) * MAP_48x85_TEX_SIZE),
+                     (uintptr_t)_map_48x85_staticSegmentRomStart + ((R_MAP_TEX_INDEX + 1) * mapStride),
                      MAP_48x85_TEX_SIZE, "../z_kaleido_scope_PAL.c", 3471);
 }
 

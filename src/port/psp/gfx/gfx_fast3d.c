@@ -5,6 +5,9 @@
 #include <string.h>
 #include <stdbool.h>
 #include <assert.h>
+#ifdef TARGET_VITA
+#include <arm_neon.h>
+#endif
 
 #ifndef _LANGUAGE_C
 #define _LANGUAGE_C
@@ -199,12 +202,34 @@ static void gfx_transform_vertices_scalar(struct LoadedVertex* restrict dest, co
     const float (*m)[4] = state->model;
     const float (*p)[4] = state->projection;
 
+#ifdef TARGET_VITA
+    /* Compute all four coordinates together while preserving the order of the sums. */
+    const float32x4_t m0 = vld1q_f32(m[0]), m1 = vld1q_f32(m[1]), m2 = vld1q_f32(m[2]), m3 = vld1q_f32(m[3]);
+    const float32x4_t p0 = vld1q_f32(p[0]), p1 = vld1q_f32(p[1]), p2 = vld1q_f32(p[2]), p3 = vld1q_f32(p[3]);
+#endif
+
     for (; count != 0; count--, dest++, source++) {
         const uint8_t* raw = (const uint8_t*)source;
+        uint8_t fog = 0;
+#ifdef TARGET_VITA
+        /* Widen XYZ and the unused flag together. Keep the coefficients
+         * in NEON lanes between the model and projection transforms. */
+        int16x4_t packed = vreinterpret_s16_u8(vld1_u8(raw));
+        float32x4_t xyz = vcvtq_f32_s32(vmovl_s16(packed));
+        float32x4_t model = vmulq_lane_f32(m0, vget_low_f32(xyz), 0);
+        model = vmlaq_lane_f32(model, m1, vget_low_f32(xyz), 1);
+        model = vmlaq_lane_f32(model, m2, vget_high_f32(xyz), 0);
+        model = vaddq_f32(model, m3);
+        float32x4_t clip = vmulq_lane_f32(p0, vget_low_f32(model), 0);
+        clip = vmlaq_lane_f32(clip, p1, vget_low_f32(model), 1);
+        clip = vmlaq_lane_f32(clip, p2, vget_high_f32(model), 0);
+        clip = vmlaq_lane_f32(clip, p3, vget_high_f32(model), 1);
+        vst1q_u8((uint8_t*)dest, vreinterpretq_u8_f32(model));
+        vst1q_u8((uint8_t*)dest + 16, vreinterpretq_u8_f32(clip));
+#else
         const int16_t* ob = source->v.ob;
         float model[4];
         float clip[4];
-        uint8_t fog = 0;
         int i;
 
         for (i = 0; i < 4; i++) {
@@ -221,6 +246,7 @@ static void gfx_transform_vertices_scalar(struct LoadedVertex* restrict dest, co
         dest->_y = clip[1];
         dest->_z = clip[2];
         dest->_w = clip[3];
+#endif
         dest->color.a = raw[15];
         if (state->fog_enabled && !(clip[3] <= 0.0f)) {
             float f = (clip[2] / clip[3]) * state->fog_mul + state->fog_offset;
@@ -229,12 +255,23 @@ static void gfx_transform_vertices_scalar(struct LoadedVertex* restrict dest, co
         }
         dest->fog_alpha = fog;
         if (state->lighting_enabled) {
+#ifdef TARGET_VITA
+            /* The high four bytes contain the signed normal and alpha. */
+            int16x4_t n = vget_high_s16(vmovl_s8(vld1_s8((const int8_t*)raw + 8)));
+            float32x4_t dir = vcvtq_f32_s32(vmovl_s16(n));
+            float32x4_t normal = vmulq_lane_f32(m0, vget_low_f32(dir), 0);
+            normal = vmlaq_lane_f32(normal, m1, vget_low_f32(dir), 1);
+            normal = vmlaq_lane_f32(normal, m2, vget_high_f32(dir), 0);
+            vst1_f32(dest->normal, vget_low_f32(normal));
+            vst1q_lane_f32(&dest->normal[2], normal, 2);
+#else
             const float nx = (float)(int8_t)raw[12];
             const float ny = (float)(int8_t)raw[13];
             const float nz = (float)(int8_t)raw[14];
             for (i = 0; i < 3; i++) {
                 dest->normal[i] = nx * m[0][i] + ny * m[1][i] + nz * m[2][i];
             }
+#endif
         } else {
             dest->normal[0] = dest->normal[1] = dest->normal[2] = 0.0f;
         }
@@ -250,6 +287,15 @@ static void gfx_clip_intersect_scalar(struct LoadedVertex* out, const struct Loa
                                       const struct LoadedVertex* a, float t) {
     int i;
 
+#ifdef TARGET_VITA
+    /* The first two vectors are model and clip coordinates. UVs follow. */
+    for (i = 0; i < 2; i++) {
+        float32x4_t start = vreinterpretq_f32_u8(vld1q_u8((const uint8_t*)b + i * 16));
+        float32x4_t end = vreinterpretq_f32_u8(vld1q_u8((const uint8_t*)a + i * 16));
+        float32x4_t result = vmlaq_n_f32(start, vsubq_f32(end, start), t);
+        vst1q_u8((uint8_t*)out + i * 16, vreinterpretq_u8_f32(result));
+    }
+#else
     out->x = b->x + (a->x - b->x) * t;
     out->y = b->y + (a->y - b->y) * t;
     out->z = b->z + (a->z - b->z) * t;
@@ -258,6 +304,7 @@ static void gfx_clip_intersect_scalar(struct LoadedVertex* out, const struct Loa
     out->_y = b->_y + (a->_y - b->_y) * t;
     out->_z = b->_z + (a->_z - b->_z) * t;
     out->_w = b->_w + (a->_w - b->_w) * t;
+#endif
     out->u = b->u + (a->u - b->u) * t;
     out->v = b->v + (a->v - b->v) * t;
     for (i = 0; i < 3; i++) {
@@ -286,7 +333,7 @@ static uint32_t gfx_clip_to_hyperplane_scalar(struct LoadedVertex* dest, const s
     b = &source[0];
     bDot = b->_x * plane[0] + b->_y * plane[1] + b->_z * plane[2] + b->_w * plane[3];
     for (i = 1; i <= inCount; i++) {
-        const struct LoadedVertex* a = &source[i % inCount];
+        const struct LoadedVertex* a = &source[i == inCount ? 0 : i];
         const float aDot = a->_x * plane[0] + a->_y * plane[1] + a->_z * plane[2] + a->_w * plane[3];
 
         if (aDot > epsilon.value) {
@@ -3945,6 +3992,18 @@ static void calculate_normal_dir(const Light_t *light, float coeffs[3]) {
 }
 
 static void gfx_matrix_mul(float res[4][4], const float a[4][4], const float b[4][4]) {
+#if defined(TARGET_VITA)
+    /* res can alias either operand. Read all of b before writing row zero. */
+    const float32x4_t b0 = vld1q_f32(b[0]), b1 = vld1q_f32(b[1]), b2 = vld1q_f32(b[2]), b3 = vld1q_f32(b[3]);
+    for (int row = 0; row < 4; row++) {
+        float32x4_t r = vld1q_f32(a[row]);
+        float32x4_t v = vmulq_lane_f32(b0, vget_low_f32(r), 0);
+        v = vmlaq_lane_f32(v, b1, vget_low_f32(r), 1);
+        v = vmlaq_lane_f32(v, b2, vget_high_f32(r), 0);
+        v = vmlaq_lane_f32(v, b3, vget_high_f32(r), 1);
+        vst1q_f32(res[row], v);
+    }
+#else
 #if defined(TARGET_PSP)
     if (OotPspMeRender_OnMe()) {
 #else
@@ -4006,6 +4065,7 @@ static void gfx_matrix_mul(float res[4][4], const float a[4][4], const float b[4
         :
         : [res] "r"(res), [a] "r"(a), [b] "r"(b)
         : "memory");
+#endif
 #endif
 }
 
@@ -4189,7 +4249,7 @@ static void gfx_update_screen_metrics(void) {
     const float height = gfx_current_dimensions.height != 0 ? (float)gfx_current_dimensions.height : 1.0f;
     float margin = (width - (height * (4.0f / 3.0f))) * 0.5f;
 
-#if defined(TARGET_PSP)
+#if GFX_PSP_GE
     sStretchWorld = OotPspVideo_IsStretchActive();
 #endif
     gfx_current_dimensions.aspect_ratio = width / height;

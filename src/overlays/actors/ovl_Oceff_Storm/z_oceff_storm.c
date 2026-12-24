@@ -16,6 +16,11 @@
 
 #include "assets/objects/gameplay_keep/gameplay_keep.h"
 
+#ifdef TARGET_PC
+#include "oot_pc_effects.h"
+static void LoadSongEffect(void);
+#endif
+
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED | ACTOR_FLAG_UPDATE_DURING_OCARINA)
 
 void OceffStorm_Init(Actor* thisx, PlayState* play);
@@ -45,6 +50,9 @@ void OceffStorm_SetupAction(OceffStorm* this, OceffStormActionFunc actionFunc) {
 }
 
 void OceffStorm_Init(Actor* thisx, PlayState* play) {
+#ifdef TARGET_PC
+    LoadSongEffect();
+#endif
     OceffStorm* this = (OceffStorm*)thisx;
     OceffStorm_SetupAction(this, OceffStorm_DefaultAction);
     this->posYOffAdd = 0;
@@ -203,3 +211,17 @@ void OceffStorm_Draw(Actor* thisx, PlayState* play) {
 
     OceffStorm_Draw2(&this->actor, play);
 }
+
+#ifdef TARGET_PC
+static void LoadSongEffect(void) {
+    static const OotPcEffectBlock blocks[] = {
+        EFFECT_TEX(sTex),
+        EFFECT_DL(sMaterialDL),
+        EFFECT_VTX(sCylinderVtx),
+        EFFECT_DL(sCylinderMaterialDL),
+        EFFECT_DL(sCylinderModelDL),
+    };
+
+    OotPc_LoadEffect("ovl_Oceff_Storm", 32, blocks, sizeof(blocks) / sizeof(blocks[0]));
+}
+#endif

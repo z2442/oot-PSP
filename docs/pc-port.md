@@ -1,4 +1,6 @@
-# PC port for macOS and Windows
+# PC port for macOS, Windows and PS Vita
+
+See the [experimental Vita build and installation guide](vita-port.md).
 
 ## Native macOS build
 
@@ -153,6 +155,12 @@ Frame interpolation (higher than 20/30 fps), HUD anchors (widescreen HUD), VisMo
 the performance overlay, controls and video settings saved to ini files, and first-boot ROM conversion.
 
 PC adds resolution/fullscreen/vsync/aspect options, internal-resolution scaling and MSAA.
+
+In the Video menu, **4:3** keeps the original view, **16:9** shows more of the
+world to either side, and **16:9 Stretch** fills the widescreen viewport with
+the original view. Both widescreen modes keep the HUD anchored. The setting
+is saved as `aspect` in `video.ini`.
+
 
 ### PSP-only, not carried over
 

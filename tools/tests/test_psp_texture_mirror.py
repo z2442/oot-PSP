@@ -23,6 +23,7 @@ preamble = r'''
 #include <string.h>
 #include <math.h>
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define G_TX_NOMASK 0
 #define G_TX_MIRROR 1
 #define G_TX_CLAMP 2
@@ -59,7 +60,7 @@ helpers = section("static inline TextureTileState* gfx_get_texture_tile(",
 upload = section("static inline uint32_t gfx_next_power_of_two(",
                  "#else\nstatic inline void gfx_upload_texture(")
 coords = section("static inline float gfx_texture_shift_scale(",
-                 "#if defined(TARGET_PSP)\nstatic void gfx_prepare_flame_atlas_coord_state(")
+                 "#if GFX_PSP_GE\nstatic void gfx_prepare_flame_atlas_coord_state(")
 tests = r'''
 static void check_clamped(unsigned int width, unsigned int height, unsigned int masks, unsigned int maskt) {
     uint16_t pixels[1024];

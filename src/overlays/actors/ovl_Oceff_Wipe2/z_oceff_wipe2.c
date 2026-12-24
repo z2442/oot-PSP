@@ -17,6 +17,11 @@
 #include "player.h"
 #include "save.h"
 
+#ifdef TARGET_PC
+#include "oot_pc_effects.h"
+static void LoadSongEffect(void);
+#endif
+
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_UPDATE_DURING_OCARINA)
 
 void OceffWipe2_Init(Actor* thisx, PlayState* play);
@@ -37,6 +42,9 @@ ActorProfile Oceff_Wipe2_Profile = {
 };
 
 void OceffWipe2_Init(Actor* thisx, PlayState* play) {
+#ifdef TARGET_PC
+    LoadSongEffect();
+#endif
     OceffWipe2* this = (OceffWipe2*)thisx;
 
     Actor_SetScale(&this->actor, 0.1f);
@@ -139,3 +147,17 @@ void OceffWipe2_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_oceff_wipe2.c", 417);
 }
+
+#ifdef TARGET_PC
+static void LoadSongEffect(void) {
+    static const OotPcEffectBlock blocks[] = {
+        EFFECT_TEX(s1Tex),
+        EFFECT_TEX(s2Tex),
+        EFFECT_VTX(sFrustumVtx),
+        EFFECT_DL(sMaterialDL),
+        EFFECT_DL(sFrustumDL),
+    };
+
+    OotPc_LoadEffect("ovl_Oceff_Wipe2", 32, blocks, sizeof(blocks) / sizeof(blocks[0]));
+}
+#endif

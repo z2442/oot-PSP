@@ -5,7 +5,10 @@
 #include "audio.h"
 
 #if defined(TARGET_PSP) || defined(TARGET_PC)
-#if defined(TARGET_PC)
+#if defined(TARGET_VITA)
+#define OOT_PSP_AUDIO_NATIVE_PTR_START 0x80000000U
+#define OOT_PSP_AUDIO_NATIVE_PTR_END   0xC0000000U
+#elif defined(TARGET_PC)
 /* PC game memory, assets and the exe image all live above 4 GiB
  * (OOT_PC_LOW_ADDRESS_LIMIT) and below the top of user space. */
 #define OOT_PSP_AUDIO_NATIVE_PTR_START 0x100000000ULL

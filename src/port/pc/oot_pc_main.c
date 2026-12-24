@@ -28,6 +28,9 @@
 #include "oot_pc_home_menu.h"
 #include "oot_pc_input.h"
 #include "oot_pc_platform.h"
+#ifdef TARGET_VITA
+#include "port/vita/thread_affinity.h"
+#endif
 #include "oot_pc_renderer.h"
 #include "oot_pc_video.h"
 #include "player.h"
@@ -40,13 +43,23 @@
 #include <windows.h>
 #endif
 
+#ifdef TARGET_VITA
+#define OOT_PC_GAME_THREAD_STACK_SIZE (2 * 1024 * 1024)
+#else
 #define OOT_PC_GAME_THREAD_STACK_SIZE (16 * 1024 * 1024)
+#endif
 
 void Graph_Init(GraphicsContext* gfxCtx);
 void Graph_Destroy(GraphicsContext* gfxCtx);
 void Graph_Update(GraphicsContext* gfxCtx, GameState* gameState);
 
 OotPcOptions gOotPcOptions;
+
+#ifdef TARGET_VITA
+#include <sys/stat.h>
+#include "oot_pc_overlay.h"
+unsigned int _newlib_heap_size_user = 160 * 1024 * 1024;
+#endif
 
 static char sBaseDir[1024];
 static SDL_Window* sWindow;
@@ -118,6 +131,11 @@ const char* OotPc_ResolvePath(const char* relative, char* buffer, size_t bufferS
 }
 
 static void OotPc_InitBaseDir(void) {
+#ifdef TARGET_VITA
+    strcpy(sBaseDir, "ux0:data/oot");
+    mkdir(sBaseDir, 0777);
+    mkdir("ux0:data/oot/data", 0777);
+#else
     char* path = SDL_GetBasePath();
     size_t length;
 
@@ -131,14 +149,30 @@ static void OotPc_InitBaseDir(void) {
     while (length > 0 && (sBaseDir[length - 1] == '/' || sBaseDir[length - 1] == '\\')) {
         sBaseDir[--length] = '\0';
     }
+#endif
 }
 
 static void OotPc_AssetProgress(uint32_t permille, const char* status, int isError) {
+#ifdef TARGET_VITA
+    if (OotPcRenderer_IsActive()) {
+        OotPcOverlay_Begin(960, 544);
+        OotPcOverlay_DrawText(480, 260, status, 22, 0xFFFFFFFF, OOT_PC_OVERLAY_ALIGN_CENTER);
+        OotPcOverlay_DrawRect(180, 290, 600, 8, 0xFF404040);
+        OotPcOverlay_DrawRect(180, 290, 0.6f * permille, 8, 0xFF80DA90);
+        OotPcOverlay_End();
+        OotPcRenderer_PresentOverlayFrame();
+        if (isError) {
+            SDL_Delay(5000);
+        }
+    }
+#endif
     if (isError) {
         fprintf(stderr, "oot-pc assets: %s\n", status);
+#ifndef TARGET_VITA
         if (!gOotPcOptions.headless) {
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Ocarina of Time (PC)", status, sWindow);
         }
+#endif
     } else {
         printf("oot-pc assets: %3u.%u%% %s\n", permille / 10, permille % 10, status);
     }
@@ -204,6 +238,9 @@ static void OotPc_RunGame(void) {
     size_t nextSize = sizeof(SetupState);
     uint32_t totalFrames = 0;
 
+#ifdef TARGET_VITA
+    OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_0);
+#endif
     OotPcGame_Init();
     OotPcInput_Init();
     OotPcHomeMenu_SetScript(gOotPcOptions.menuScript);
@@ -295,14 +332,28 @@ static int OotPc_GameThread(UNUSED void* arg) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 #endif
+#ifdef TARGET_VITA
+        sWindow = SDL_CreateWindow("Ocarina of Time", 0, 0, 960, 544, 0);
+#else
         sWindow = SDL_CreateWindow("Ocarina of Time", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, windowWidth,
                                    windowHeight, SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI);
+#endif
         if (sWindow == NULL) {
             fprintf(stderr, "oot-pc SDL_CreateWindow failed: %s\n", SDL_GetError());
+#ifdef TARGET_VITA
+            SDL_Quit();
+            return 1;
+#endif
         } else if (!OotPcRenderer_CreateContext(sWindow)) {
+#ifdef TARGET_VITA
+            OotPc_Fatal("vitaGL initialization failed.");
+#else
             OotPc_Fatal("OpenGL 3.3 is required. Update your graphics driver and try again.");
+#endif
         } else {
+#ifndef TARGET_VITA
             OotPcVideo_Apply();
+#endif
         }
     }
 

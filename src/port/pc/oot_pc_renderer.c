@@ -12,6 +12,9 @@
 #include "gfx_rendering_api.h"
 #include "gfx_window_manager_api.h"
 #include "gfx_pc_gu.h"
+#ifdef TARGET_VITA
+#include "port/vita/render_queue.h"
+#endif
 #include "gfx_pc_gl_loader.h"
 #include "oot_pc_platform.h"
 #include "oot_pc_video.h"
@@ -33,6 +36,15 @@ bool OotPcRenderer_CreateContext(SDL_Window* window) {
     int width;
     int height;
 
+#ifdef TARGET_VITA
+    width = 960;
+    height = 544;
+    /* vitaGL returns zero when the requested resolution fits the display.
+     * A nonzero result indicates a resolution fallback. */
+    vglInitExtended(0, width, height, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+    /* Preserve depth precision across the surface and equal-depth fog passes. */
+    vglSetupRuntimeShaderCompiler(SHARK_OPT_DEFAULT, 0, 0, 0);
+#else
 #ifndef __APPLE__
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
@@ -49,19 +61,27 @@ bool OotPcRenderer_CreateContext(SDL_Window* window) {
     SDL_GL_SetSwapInterval(0);
 
     SDL_GL_GetDrawableSize(window, &width, &height);
+#endif
     PcGu_SetRenderSize(width, height);
     if (!PcGu_Init()) {
         fprintf(stderr, "oot-pc renderer initialization failed\n");
+#ifndef TARGET_VITA
         SDL_GL_DeleteContext(sContext);
         sContext = NULL;
+#endif
         return false;
     }
+#ifndef TARGET_VITA
     printf("oot-pc OpenGL %s (%s)\n", (const char*)glGetString(GL_VERSION), (const char*)glGetString(GL_RENDERER));
+#endif
     sWindow = window;
     return true;
 }
 
 void OotPcRenderer_DestroyContext(void) {
+#ifdef TARGET_VITA
+    OotVitaRender_Shutdown();
+#endif
     if (sContext != NULL) {
         SDL_GL_DeleteContext(sContext);
         sContext = NULL;
@@ -77,7 +97,7 @@ bool OotPcRenderer_IsActive(void) {
 void OotPcRenderer_GetViewportSize(uint32_t* width, uint32_t* height) {
     int targetWidth;
     int targetHeight;
-    const bool wide = !sFixedBackground && OotPcVideo_GetAspect() == OOT_PC_VIDEO_ASPECT_16_9;
+    const bool wide = !sFixedBackground && OotPcVideo_GetAspect() != OOT_PC_VIDEO_ASPECT_4_3;
     const uint64_t aspectX = wide ? 16 : 4;
     const uint64_t aspectY = wide ? 9 : 3;
     uint64_t viewportWidth;
@@ -114,7 +134,9 @@ static void OotPcRenderer_DumpFrame(uint32_t frame, bool fromWindow) {
     }
     if (fromWindow) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+#ifndef TARGET_VITA
         glReadBuffer(GL_BACK);
+#endif
         for (int y = 0; y < height; y++) {
             glReadPixels(0, height - 1 - y, width, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                          (uint8_t*)surface->pixels + (size_t)y * surface->pitch);
@@ -148,9 +170,17 @@ void OotPcRenderer_Present(void) {
         return;
     }
     OotPcRenderer_DumpIfRequested(false);
+#ifdef TARGET_VITA
+    SDL_GetWindowSize(sWindow, &width, &height);
+#else
     SDL_GL_GetDrawableSize(sWindow, &width, &height);
+#endif
     PcGu_PresentToWindow(width, height, true);
+#ifdef TARGET_VITA
+    vglSwapBuffers(GL_FALSE);
+#else
     SDL_GL_SwapWindow(sWindow);
+#endif
 #ifdef __APPLE__
     glBindFramebuffer(GL_FRAMEBUFFER, PcGu_GetFramebuffer());
 #endif
@@ -169,7 +199,11 @@ void OotPcRenderer_PresentOverlayFrame(void) {
         return;
     }
     OotPcRenderer_DumpIfRequested(true);
+#ifdef TARGET_VITA
+    vglSwapBuffers(GL_FALSE);
+#else
     SDL_GL_SwapWindow(sWindow);
+#endif
     PcGu_RestoreState();
 }
 
@@ -180,7 +214,11 @@ static void OotPcRenderer_UpdateSize(void) {
     uint32_t viewportWidth;
     uint32_t viewportHeight;
 
+#ifdef TARGET_VITA
+    SDL_GetWindowSize(sWindow, &width, &height);
+#else
     SDL_GL_GetDrawableSize(sWindow, &width, &height);
+#endif
     if (width < 64 || height < 48) {
         return;
     }
@@ -197,6 +235,9 @@ void OotPspRenderer_Init(void) {
         return;
     }
     gfx_init(&gfx_pc_window_api, &gfx_pc_gl_api, "oot-pc", false);
+#ifdef TARGET_VITA
+    OotVitaRender_Init();
+#endif
     sGfxInitialized = true;
 }
 
@@ -258,12 +299,16 @@ void OotPspRenderer_SetPauseBackgroundActive(bool active) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* PSP renderer hooks with no PC counterpart: rendering is synchronous. */
+/* Each display list completes before the game can reuse its storage. */
 
 extern void gfx_run_body(void* commands);
 
 void OotPspMeRender_ExecuteBody(void* commands) {
+#ifdef TARGET_VITA
+    OotVitaRender_Run(commands);
+#else
     gfx_run_body(commands);
+#endif
 }
 
 void OotPspVideoThread_Wait(void) {

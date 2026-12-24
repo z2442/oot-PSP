@@ -8,6 +8,9 @@
  * clip space, so perspective-correct interpolation and depth match the GE.
  */
 #include "gfx_pc_gu.h"
+#ifdef TARGET_VITA
+#include "port/vita/render_queue.h"
+#endif
 #include "gfx_pc_gl_loader.h"
 
 #include <SDL2/SDL.h>
@@ -17,13 +20,21 @@
 #include <string.h>
 
 typedef struct PcGuVertex {
-    float x, y, z;
+    /* Match Fast3D's psp_fast_t so ordinary triangles can be uploaded directly. */
     float u, v;
     uint8_t color[4];
     float nx, ny, nz;
+    float x, y, z;
 } PcGuVertex;
+_Static_assert(sizeof(PcGuVertex) == 36 && offsetof(PcGuVertex, color) == 8 &&
+               offsetof(PcGuVertex, nx) == 12 && offsetof(PcGuVertex, x) == 24, "Fast3D vertex layout");
 
+#ifdef TARGET_VITA
+/* Keep the draw's first vertex within the GXM 16-bit index range. */
+#define PC_GU_VBO_VERTICES 65535
+#else
 #define PC_GU_VBO_VERTICES (256 * 1024)
+#endif
 #define PC_GU_SCRATCH_VERTICES (64 * 1024)
 #define PC_GU_LIST_MEMORY_BYTES (16 * 1024 * 1024)
 
@@ -75,25 +86,47 @@ static int sTargetHeight;
 static GLuint sFramebuffer;
 static GLuint sColorTexture;
 static GLuint sDepthRenderbuffer;
-static GLuint sProgram;
 static GLuint sVao;
 static GLuint sVbo;
 static size_t sVboCursor;
 static PcGuVertex* sScratch;
 static uint8_t* sListMemory;
 static size_t sListMemoryCursor;
+/* Changing a texture or projection does not change the light vectors. */
+static bool sLightingDirty = true;
 static bool sUniformsDirty = true;
+#ifdef TARGET_VITA
+static int sAppliedScissor = -1;
+static int sAppliedBounds[4];
+#endif
 
-/* Uniform locations. */
-static GLint uThrough, uModel, uView, uProj, uViewport, uZ, uOffset, uTarget, uTexTransform;
-static GLint uLighting, uAmbient, uMatEmissive, uMatAmbient, uMatDiffuse, uColorMaterial;
-static GLint uLightEnabled, uLightDir, uLightDiffuse, uLightAmbient;
-static GLint uTexEnabled, uTex, uTfx, uTcc, uEnvColor, uAlphaTest, uAlphaFunc, uAlphaRef, uAlphaMask;
+/* Uniform locations are local to a linked program. */
+typedef struct PcGuProgram {
+    GLuint id;
+    GLint uThrough, uModel, uView, uProj, uViewport, uZ, uOffset, uTarget, uTexTransform;
+    GLint uLighting, uAmbient, uMatEmissive, uMatAmbient, uMatDiffuse, uColorMaterial;
+    GLint uLightEnabled, uLightDir, uLightDiffuse, uLightAmbient;
+    GLint uTexEnabled, uTex, uTfx, uTcc, uEnvColor;
+#ifdef TARGET_VITA
+    GLint uAlphaCutoff;
+#else
+    GLint uAlphaTest, uAlphaFunc, uAlphaRef, uAlphaMask;
+#endif
+} PcGuProgram;
+
+static PcGuProgram sGeneral;
+static PcGuProgram* sActive = &sGeneral;
+#ifdef TARGET_VITA
+static PcGuProgram sModulate;
+#endif
 
 /* Last GL state applied, to avoid redundant calls. */
 static GLuint sAppliedTexture = ~0U;
 static int sAppliedTexMin = -1, sAppliedTexMag = -1, sAppliedWrapU = -1, sAppliedWrapV = -1;
 
+#ifdef TARGET_VITA
+#include "port/vita/game_shaders.h"
+#else
 static const char* sVertexShader =
     "#version 330 core\n"
     "layout(location = 0) in vec3 aPos;\n"
@@ -201,6 +234,8 @@ static const char* sFragmentShader =
     "    fragColor = c;\n"
     "}\n";
 
+#endif
+
 static void PcGu_ColorToFloats(unsigned int color, float out[4]) {
     out[0] = (float)(color & 0xFF) / 255.0f;
     out[1] = (float)((color >> 8) & 0xFF) / 255.0f;
@@ -217,11 +252,18 @@ static GLuint PcGu_CompileShader(GLenum type, const char* source) {
     GLuint shader = glCreateShader(type);
     GLint ok = 0;
 
+#ifdef TARGET_VITA
+    if (shader == 0) {
+        return 0;
+    }
+    vglCgShaderSource(shader, 1, &source, NULL);
+#else
     glShaderSource(shader, 1, &source, NULL);
+#endif
     glCompileShader(shader);
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
     if (!ok) {
-        char log[2048];
+        char log[2048] = { 0 };
 
         glGetShaderInfoLog(shader, sizeof(log), NULL, log);
         fprintf(stderr, "oot-pc shader compile failed:\n%s\n", log);
@@ -230,32 +272,43 @@ static GLuint PcGu_CompileShader(GLenum type, const char* source) {
     return shader;
 }
 
-static bool PcGu_CreateProgram(void) {
+static bool PcGu_CreateProgram(PcGuProgram* program, const char* fragmentShader) {
     GLuint vs = PcGu_CompileShader(GL_VERTEX_SHADER, sVertexShader);
-    GLuint fs = PcGu_CompileShader(GL_FRAGMENT_SHADER, sFragmentShader);
+    GLuint fs = PcGu_CompileShader(GL_FRAGMENT_SHADER, fragmentShader);
     GLint ok = 0;
 
     if (vs == 0 || fs == 0) {
         return false;
     }
-    sProgram = glCreateProgram();
-    glAttachShader(sProgram, vs);
-    glAttachShader(sProgram, fs);
-    glLinkProgram(sProgram);
-    glGetProgramiv(sProgram, GL_LINK_STATUS, &ok);
+    program->id = glCreateProgram();
+    if (!program->id) {
+        return false;
+    }
+    glAttachShader(program->id, vs);
+    glAttachShader(program->id, fs);
+#ifdef TARGET_VITA
+    glBindAttribLocation(program->id, 0, "aPos");
+    glBindAttribLocation(program->id, 1, "aUv");
+    glBindAttribLocation(program->id, 2, "aColor");
+    glBindAttribLocation(program->id, 3, "aNormal");
+#endif
+    glLinkProgram(program->id);
+    glGetProgramiv(program->id, GL_LINK_STATUS, &ok);
     if (!ok) {
-        char log[2048];
+        char log[2048] = { 0 };
 
-        glGetProgramInfoLog(sProgram, sizeof(log), NULL, log);
+        glGetProgramInfoLog(program->id, sizeof(log), NULL, log);
         fprintf(stderr, "oot-pc shader link failed:\n%s\n", log);
         return false;
     }
-    glUseProgram(sProgram);
+    glUseProgram(program->id);
 
-#define LOC(var) var = glGetUniformLocation(sProgram, #var)
+#define LOC(var) program->var = glGetUniformLocation(program->id, #var)
     LOC(uThrough);
     LOC(uModel);
+#ifndef TARGET_VITA
     LOC(uView);
+#endif
     LOC(uProj);
     LOC(uViewport);
     LOC(uZ);
@@ -274,19 +327,28 @@ static bool PcGu_CreateProgram(void) {
     LOC(uLightAmbient);
     LOC(uTexEnabled);
     LOC(uTex);
-    LOC(uTfx);
     LOC(uTcc);
+#ifdef TARGET_VITA
+    if (program == &sGeneral) {
+        LOC(uTfx);
+        LOC(uEnvColor);
+        LOC(uAlphaCutoff);
+    }
+#else
+    LOC(uTfx);
     LOC(uEnvColor);
     LOC(uAlphaTest);
     LOC(uAlphaFunc);
     LOC(uAlphaRef);
     LOC(uAlphaMask);
+#endif
 #undef LOC
-    glUniform1i(uTex, 0);
+    glUniform1i(program->uTex, 0);
     return true;
 }
 
 static void PcGu_ResetState(void) {
+    sLightingDirty = true;
     memset(&sState, 0, sizeof(sState));
     PcGu_Identity(sState.model);
     PcGu_Identity(sState.view);
@@ -331,14 +393,21 @@ static void PcGu_CreateTarget(int width, int height) {
     }
     sTargetWidth = width;
     sTargetHeight = height;
-    sAppliedTexture = ~0U;
+    PcGu_InvalidateTextureBinding();
     sUniformsDirty = true;
 }
 
 bool PcGu_Init(void) {
-    if (!PcGl_Load() || !PcGu_CreateProgram()) {
+    if (!PcGl_Load() || !PcGu_CreateProgram(&sGeneral, sFragmentShader)) {
         return false;
     }
+#ifdef TARGET_VITA
+    /* An optional shader failure must leave the original path usable. */
+    if (!PcGu_CreateProgram(&sModulate, sModulateShader)) {
+        sModulate.id = 0;
+    }
+    glUseProgram(sGeneral.id);
+#endif
     sScratch = malloc(sizeof(PcGuVertex) * PC_GU_SCRATCH_VERTICES);
     sListMemory = malloc(PC_GU_LIST_MEMORY_BYTES);
     if (sScratch == NULL || sListMemory == NULL) {
@@ -364,7 +433,9 @@ bool PcGu_Init(void) {
     }
     PcGu_CreateTarget(sTargetWidth, sTargetHeight);
     PcGu_ResetState();
+#ifndef TARGET_VITA
     glEnable(GL_DEPTH_CLAMP);
+#endif
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     return true;
@@ -389,13 +460,16 @@ unsigned int PcGu_GetFramebuffer(void) {
 }
 
 void PcGu_RestoreState(void) {
+#ifdef TARGET_VITA
+    sAppliedScissor = -1;
+#endif
     glBindFramebuffer(GL_FRAMEBUFFER, sFramebuffer);
     glViewport(0, 0, sTargetWidth, sTargetHeight);
-    glUseProgram(sProgram);
+    glUseProgram(sActive->id);
     glBindVertexArray(sVao);
     glBindBuffer(GL_ARRAY_BUFFER, sVbo);
     glActiveTexture(GL_TEXTURE0);
-    sAppliedTexture = ~0U;
+    PcGu_InvalidateTextureBinding();
     sUniformsDirty = true;
 }
 
@@ -405,14 +479,17 @@ void PcGu_GetRenderSize(int* width, int* height) {
 }
 
 void PcGu_BeginFrame(void) {
+#ifdef TARGET_VITA
+    sAppliedScissor = -1;
+#endif
     glBindFramebuffer(GL_FRAMEBUFFER, sFramebuffer);
     glViewport(0, 0, sTargetWidth, sTargetHeight);
-    glUseProgram(sProgram);
+    glUseProgram(sActive->id);
     glBindVertexArray(sVao);
     glBindBuffer(GL_ARRAY_BUFFER, sVbo);
     glActiveTexture(GL_TEXTURE0);
     sListMemoryCursor = 0;
-    sAppliedTexture = ~0U;
+    PcGu_InvalidateTextureBinding();
     sUniformsDirty = true;
 }
 
@@ -435,18 +512,76 @@ void PcGu_PresentToWindow(int windowWidth, int windowHeight, bool linearFilter) 
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
     glViewport(0, 0, windowWidth, windowHeight);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    /* A full-target copy replaces every pixel, including the game's bars. */
+    if (dstWidth != windowWidth || dstHeight != windowHeight) {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, sFramebuffer);
+#ifdef TARGET_VITA
+    /* vitaGL's offscreen and display viewports have opposite Y directions.
+     * Both start at the left edge, including for text and HUD sprites. */
+    bool scaled = dstWidth != sTargetWidth || dstHeight != sTargetHeight;
+    glBlitFramebuffer(0, sTargetHeight, sTargetWidth, 0, dstX, dstY, dstX + dstWidth, dstY + dstHeight,
+                      GL_COLOR_BUFFER_BIT, scaled && linearFilter ? GL_LINEAR : GL_NEAREST);
+#else
     glBlitFramebuffer(0, 0, sTargetWidth, sTargetHeight, dstX, dstY, dstX + dstWidth, dstY + dstHeight,
                       GL_COLOR_BUFFER_BIT, linearFilter ? GL_LINEAR : GL_NEAREST);
-#ifdef __APPLE__
+#endif
+#if defined(__APPLE__) || defined(TARGET_VITA)
     /* Keep the Cocoa drawable bound through SDL_GL_SwapWindow. */
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 #else
     glBindFramebuffer(GL_FRAMEBUFFER, sFramebuffer);
 #endif
 }
+
+#ifdef TARGET_VITA
+/* Keep the frozen frame on the GPU. Reading each scanline separately
+ * forces vitaGL to synchronize repeatedly when the pause menu opens. */
+bool PcGu_CopyPauseBackground(bool capture) {
+    static GLuint texture;
+    static GLuint framebuffer;
+    static int width;
+    static int height;
+
+    if (width != sTargetWidth || height != sTargetHeight) {
+        if (!capture) {
+            return false;
+        }
+        if (!texture) {
+            glGenTextures(1, &texture);
+        }
+        if (!framebuffer) {
+            glGenFramebuffers(1, &framebuffer);
+        }
+        if (!texture || !framebuffer) {
+            return false;
+        }
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sTargetWidth, sTargetHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            width = height = 0;
+            PcGu_RestoreState();
+            return false;
+        }
+        width = sTargetWidth;
+        height = sTargetHeight;
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, capture ? framebuffer : sFramebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, capture ? sFramebuffer : framebuffer);
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    PcGu_RestoreState();
+    return true;
+}
+#endif
 
 void PcGu_ReadColor(uint32_t* rgba, int stride) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, sFramebuffer);
@@ -462,7 +597,7 @@ void PcGu_WriteColor(const uint32_t* rgba, int stride) {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, sTargetHeight - 1 - y, sTargetWidth, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                         rgba + (size_t)y * stride);
     }
-    sAppliedTexture = ~0U;
+    PcGu_InvalidateTextureBinding();
 }
 
 bool PcGu_ReadDepth(int x, int y, uint16_t* depth) {
@@ -477,6 +612,10 @@ bool PcGu_ReadDepth(int x, int y, uint16_t* depth) {
     return true;
 }
 
+void PcGu_InvalidateTextureBinding(void) {
+    sAppliedTexture = ~0U;
+}
+
 void PcGu_BindTexture(unsigned int glTexture, int width, int height) {
     sState.texture = glTexture;
     sState.textureWidth = width;
@@ -486,18 +625,25 @@ void PcGu_BindTexture(unsigned int glTexture, int width, int height) {
 /* ------------------------------------------------------------------------ */
 /* State */
 
-void sceGuEnable(int state) {
-    if (state >= 0 && state < GU_MAX_STATUS) {
-        sState.enabled[state] = true;
+static void PcGu_SetEnabled(int state, bool enabled) {
+    if (state < 0 || state >= GU_MAX_STATUS || sState.enabled[state] == enabled) {
+        return;
+    }
+    sState.enabled[state] = enabled;
+    if (state >= GU_LIGHT0 && state <= GU_LIGHT3) {
+        sLightingDirty = sUniformsDirty = true;
+    } else if (state == GU_LIGHTING || state == GU_ALPHA_TEST) {
         sUniformsDirty = true;
     }
+    /* Texture enable is sent per draw. Other toggles are fixed GL state. */
+}
+
+void sceGuEnable(int state) {
+    PcGu_SetEnabled(state, true);
 }
 
 void sceGuDisable(int state) {
-    if (state >= 0 && state < GU_MAX_STATUS) {
-        sState.enabled[state] = false;
-        sUniformsDirty = true;
-    }
+    PcGu_SetEnabled(state, false);
 }
 
 void sceGuSetMatrix(int type, const ScePspFMatrix4* matrix) {
@@ -602,6 +748,9 @@ void sceGuBlendFunc(int op, int src, int dest, unsigned int srcfix, unsigned int
 }
 
 void sceGuAlphaFunc(int func, int value, int mask) {
+    if (sState.alphaFunc == func && sState.alphaRef == value && sState.alphaMask == mask) {
+        return;
+    }
     sState.alphaFunc = func;
     sState.alphaRef = value;
     sState.alphaMask = mask;
@@ -629,12 +778,18 @@ void sceGuShadeModel(int mode) {
 }
 
 void sceGuTexFunc(int tfx, int tcc) {
+    if (sState.texFunc == tfx && sState.texComponents == tcc) {
+        return;
+    }
     sState.texFunc = tfx;
     sState.texComponents = tcc;
     sUniformsDirty = true;
 }
 
 void sceGuTexEnvColor(unsigned int color) {
+    if (sState.texEnvColor == color) {
+        return;
+    }
     sState.texEnvColor = color;
     sUniformsDirty = true;
 }
@@ -650,12 +805,18 @@ void sceGuTexWrap(int u, int v) {
 }
 
 void sceGuTexOffset(float u, float v) {
+    if (sState.texOffset[0] == u && sState.texOffset[1] == v) {
+        return;
+    }
     sState.texOffset[0] = u;
     sState.texOffset[1] = v;
     sUniformsDirty = true;
 }
 
 void sceGuTexScale(float u, float v) {
+    if (sState.texScale[0] == u && sState.texScale[1] == v) {
+        return;
+    }
     sState.texScale[0] = u;
     sState.texScale[1] = v;
     sUniformsDirty = true;
@@ -671,7 +832,7 @@ void sceGuColor(unsigned int color) {
     sState.materialEmissive = color;
     sState.materialAmbient = color;
     sState.materialDiffuse = color;
-    sUniformsDirty = true;
+    sLightingDirty = sUniformsDirty = true;
 }
 
 void sceGuFog(float fogNear, float fogFar, unsigned int color) {
@@ -693,7 +854,17 @@ void sceGuLight(int light, int type, int components, const ScePspFVector3* posit
     sState.lights[light].position[0] = position->x;
     sState.lights[light].position[1] = position->y;
     sState.lights[light].position[2] = position->z;
-    sUniformsDirty = true;
+#ifdef TARGET_VITA
+    /* Normalize once per light change instead of once per lit vertex. */
+    float lengthSq = position->x * position->x + position->y * position->y + position->z * position->z;
+    if (lengthSq > 0.0f) {
+        float invLength = 1.0f / sqrtf(lengthSq);
+        for (int axis = 0; axis < 3; axis++) {
+            sState.lights[light].position[axis] *= invLength;
+        }
+    }
+#endif
+    sLightingDirty = sUniformsDirty = true;
 }
 
 void sceGuLightColor(int light, int component, unsigned int color) {
@@ -706,12 +877,12 @@ void sceGuLightColor(int light, int component, unsigned int color) {
     if (component & GU_DIFFUSE) {
         PcGu_ColorToFloats(color, sState.lights[light].diffuse);
     }
-    sUniformsDirty = true;
+    sLightingDirty = sUniformsDirty = true;
 }
 
 void sceGuColorMaterial(int components) {
     sState.colorMaterial = components;
-    sUniformsDirty = true;
+    sLightingDirty = sUniformsDirty = true;
 }
 
 void sceGuModelColor(unsigned int emissive, unsigned int ambient, unsigned int diffuse, unsigned int specular) {
@@ -719,12 +890,12 @@ void sceGuModelColor(unsigned int emissive, unsigned int ambient, unsigned int d
     sState.materialEmissive = emissive;
     sState.materialAmbient = ambient;
     sState.materialDiffuse = diffuse;
-    sUniformsDirty = true;
+    sLightingDirty = sUniformsDirty = true;
 }
 
 void sceGuAmbient(unsigned int color) {
     sState.ambient = color;
-    sUniformsDirty = true;
+    sLightingDirty = sUniformsDirty = true;
 }
 
 void sceGuSendCommandf(int cmd, float argument) {
@@ -802,15 +973,27 @@ static GLenum PcGu_GlBlendFactor(int factor, bool source, unsigned int fix) {
             if ((fix & 0xFFFFFF) == 0) {
                 return GL_ZERO;
             }
+#ifdef TARGET_VITA
+            return GL_SRC_ALPHA;
+#else
             return GL_CONSTANT_COLOR;
+#endif
         default:
             return GL_ONE;
     }
 }
 
-static void PcGu_ApplyFixedState(bool through) {
-    const PcGuState* s = &sState;
-
+static void PcGu_ApplyScissor(const PcGuState* s) {
+#ifdef TARGET_VITA
+    /* vitaGL implements clipping with a mask. Reuse it until the bounds
+     * change or the framebuffer is rebound. */
+    int enabled = s->enabled[GU_SCISSOR_TEST];
+    if (enabled == sAppliedScissor && (!enabled || !memcmp(sAppliedBounds, s->scissor, sizeof(sAppliedBounds)))) {
+        return;
+    }
+    sAppliedScissor = enabled;
+    memcpy(sAppliedBounds, s->scissor, sizeof(sAppliedBounds));
+#endif
     if (s->enabled[GU_SCISSOR_TEST]) {
         int x0 = s->scissor[0];
         int y0 = s->scissor[1];
@@ -828,7 +1011,10 @@ static void PcGu_ApplyFixedState(bool through) {
     } else {
         glDisable(GL_SCISSOR_TEST);
     }
+}
 
+static void PcGu_ApplyFixedState(const PcGuState* s, bool through) {
+    PcGu_ApplyScissor(s);
     if (s->enabled[GU_DEPTH_TEST]) {
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(PcGu_GlCompare(s->depthFunc));
@@ -849,11 +1035,13 @@ static void PcGu_ApplyFixedState(bool through) {
         GLenum dst = PcGu_GlBlendFactor(s->blendDst, false, s->blendDstFix);
         GLenum eq;
 
+#ifndef TARGET_VITA
         if (src == GL_CONSTANT_COLOR || dst == GL_CONSTANT_COLOR) {
             float c[4];
             PcGu_ColorToFloats((src == GL_CONSTANT_COLOR ? s->blendSrcFix : s->blendDstFix) | 0xFF000000U, c);
             glBlendColor(c[0], c[1], c[2], c[3]);
         }
+#endif
         switch (s->blendOp) {
             case GU_SUBTRACT:
                 eq = GL_FUNC_SUBTRACT;
@@ -910,38 +1098,18 @@ static void PcGu_ApplyFixedState(bool through) {
     }
 }
 
-static void PcGu_ApplyUniforms(bool through) {
-    const PcGuState* s = &sState;
-    const bool textured = s->enabled[GU_TEXTURE_2D] && s->texture != 0;
+static void PcGu_ApplyLighting(const PcGuState* s) {
     float color[4];
 
-    glUniform1i(uThrough, through ? 1 : 0);
-    glUniform1i(uTexEnabled, textured ? 1 : 0);
-    glUniform1i(uAlphaTest, s->enabled[GU_ALPHA_TEST] ? 1 : 0);
-    if (!sUniformsDirty) {
-        return;
-    }
-    sUniformsDirty = false;
-
-    glUniformMatrix4fv(uModel, 1, GL_FALSE, s->model);
-    glUniformMatrix4fv(uView, 1, GL_FALSE, s->view);
-    glUniformMatrix4fv(uProj, 1, GL_FALSE, s->projection);
-    glUniform4f(uViewport, s->viewportScale[0], s->viewportScale[1], s->viewportCenter[0], s->viewportCenter[1]);
-    glUniform2f(uZ, s->zScale, s->zCenter);
-    glUniform2f(uOffset, s->offset[0], s->offset[1]);
-    glUniform2f(uTarget, (float)sTargetWidth, (float)sTargetHeight);
-    glUniform4f(uTexTransform, s->texScale[0], s->texScale[1], s->texOffset[0], s->texOffset[1]);
-
-    glUniform1i(uLighting, s->enabled[GU_LIGHTING] ? 1 : 0);
     PcGu_ColorToFloats(s->ambient, color);
-    glUniform4fv(uAmbient, 1, color);
+    glUniform4fv(sActive->uAmbient, 1, color);
     PcGu_ColorToFloats(s->materialEmissive, color);
-    glUniform4fv(uMatEmissive, 1, color);
+    glUniform4fv(sActive->uMatEmissive, 1, color);
     PcGu_ColorToFloats(s->materialAmbient, color);
-    glUniform4fv(uMatAmbient, 1, color);
+    glUniform4fv(sActive->uMatAmbient, 1, color);
     PcGu_ColorToFloats(s->materialDiffuse, color);
-    glUniform4fv(uMatDiffuse, 1, color);
-    glUniform1i(uColorMaterial, s->colorMaterial);
+    glUniform4fv(sActive->uMatDiffuse, 1, color);
+    glUniform1i(sActive->uColorMaterial, s->colorMaterial);
     {
         GLint enabled[4];
         float dirs[12];
@@ -958,19 +1126,77 @@ static void PcGu_ApplyUniforms(bool through) {
             memcpy(&ambient[i * 4], (light->components & GU_AMBIENT) ? light->ambient : (const float[4]){ 0 },
                    sizeof(float) * 4);
         }
-        glUniform1iv(uLightEnabled, 4, enabled);
-        glUniform3fv(uLightDir, 4, dirs);
-        glUniform4fv(uLightDiffuse, 4, diffuse);
-        glUniform4fv(uLightAmbient, 4, ambient);
+        glUniform1iv(sActive->uLightEnabled, 4, enabled);
+        glUniform3fv(sActive->uLightDir, 4, dirs);
+        glUniform4fv(sActive->uLightDiffuse, 4, diffuse);
+        glUniform4fv(sActive->uLightAmbient, 4, ambient);
+    }
+}
+
+static void PcGu_ApplyUniforms(const PcGuState* s, bool through, bool uniformsDirty, bool lightingDirty) {
+    /* The GL thread retains pending light changes across unlit draws. */
+    static bool pendingLights = true;
+    pendingLights |= lightingDirty;
+    const bool textured = s->enabled[GU_TEXTURE_2D] && s->texture != 0;
+    float color[4];
+
+#ifdef TARGET_VITA
+    bool simple = !s->enabled[GU_ALPHA_TEST] && (!textured || s->texFunc == GU_TFX_MODULATE);
+    PcGuProgram* next = simple && sModulate.id ? &sModulate : &sGeneral;
+    if (next != sActive) {
+        sActive = next;
+        glUseProgram(next->id);
+        uniformsDirty = pendingLights = true;
+    }
+#endif
+    glUniform1i(sActive->uThrough, through ? 1 : 0);
+    glUniform1i(sActive->uTexEnabled, textured ? 1 : 0);
+#ifndef TARGET_VITA
+    glUniform1i(sActive->uAlphaTest, s->enabled[GU_ALPHA_TEST] ? 1 : 0);
+#endif
+    if (!uniformsDirty) {
+        return;
     }
 
-    glUniform1i(uTfx, s->texFunc);
-    glUniform1i(uTcc, s->texComponents);
+#ifdef TARGET_VITA
+    /* Keep the GE column order explicit across the GLSL/Cg boundary. */
+    glUniform4fv(sActive->uModel, 4, s->model);
+    glUniform4fv(sActive->uProj, 4, s->projection);
+    glUniform2f(sActive->uZ, s->zScale / 65535.0f, s->zCenter / 65535.0f);
+#else
+    glUniformMatrix4fv(sActive->uModel, 1, GL_FALSE, s->model);
+    glUniformMatrix4fv(sActive->uView, 1, GL_FALSE, s->view);
+    glUniformMatrix4fv(sActive->uProj, 1, GL_FALSE, s->projection);
+    glUniform2f(sActive->uZ, s->zScale, s->zCenter);
+#endif
+    glUniform4f(sActive->uViewport, s->viewportScale[0], s->viewportScale[1], s->viewportCenter[0], s->viewportCenter[1]);
+    glUniform2f(sActive->uOffset, s->offset[0], s->offset[1]);
+    glUniform2f(sActive->uTarget, (float)sTargetWidth, (float)sTargetHeight);
+    glUniform4f(sActive->uTexTransform, s->texScale[0], s->texScale[1], s->texOffset[0], s->texOffset[1]);
+
+    glUniform1i(sActive->uLighting, s->enabled[GU_LIGHTING] ? 1 : 0);
+    if (s->enabled[GU_LIGHTING] && pendingLights) {
+        PcGu_ApplyLighting(s);
+        pendingLights = false;
+    }
+    glUniform1i(sActive->uTcc, s->texComponents);
+#ifdef TARGET_VITA
+    if (sActive == &sModulate) {
+        return;
+    }
+#endif
+    glUniform1i(sActive->uTfx, s->texFunc);
     PcGu_ColorToFloats(s->texEnvColor, color);
-    glUniform4fv(uEnvColor, 1, color);
-    glUniform1i(uAlphaFunc, s->alphaFunc);
-    glUniform1i(uAlphaRef, s->alphaRef);
-    glUniform1i(uAlphaMask, s->alphaMask);
+    glUniform4fv(sActive->uEnvColor, 1, color);
+#ifdef TARGET_VITA
+    /* The backend only uses GU_GREATER with a full byte mask. Compare
+     * directly at the boundary between adjacent rounded alpha values. */
+    glUniform1f(sActive->uAlphaCutoff, s->enabled[GU_ALPHA_TEST] ? (s->alphaRef + 0.5f) / 255.0f : -1.0f);
+#else
+    glUniform1i(sActive->uAlphaFunc, s->alphaFunc);
+    glUniform1i(sActive->uAlphaRef, s->alphaRef);
+    glUniform1i(sActive->uAlphaMask, s->alphaMask);
+#endif
 }
 
 static size_t PcGu_Align(size_t value, size_t alignment) {
@@ -1129,7 +1355,8 @@ static void PcGu_DecodeVertex(const uint8_t* src, const PcGuVertexLayout* layout
     }
 }
 
-static void PcGu_Submit(const PcGuVertex* vertices, size_t count, bool through) {
+static void PcGu_Draw(const PcGuState* state, const PcGuVertex* vertices, size_t count, bool through,
+                      bool uniformsDirty, bool lightingDirty) {
     if (count == 0) {
         return;
     }
@@ -1141,11 +1368,67 @@ static void PcGu_Submit(const PcGuVertex* vertices, size_t count, bool through) 
         glBufferData(GL_ARRAY_BUFFER, sizeof(PcGuVertex) * PC_GU_VBO_VERTICES, NULL, GL_STREAM_DRAW);
         sVboCursor = 0;
     }
-    glBufferSubData(GL_ARRAY_BUFFER, sizeof(PcGuVertex) * sVboCursor, sizeof(PcGuVertex) * count, vertices);
-    PcGu_ApplyFixedState(through);
-    PcGu_ApplyUniforms(through);
+    const size_t offset = sizeof(PcGuVertex) * sVboCursor;
+    const size_t bytes = sizeof(PcGuVertex) * count;
+#ifdef TARGET_VITA
+    /* SubData can clone the whole in-flight buffer on vitaGL. Only map
+     * unused vertices. The wrap above orphans storage before reusing it. */
+    void* dst = glMapBufferRange(GL_ARRAY_BUFFER, offset, bytes, GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+    if (dst != NULL) {
+        memcpy(dst, vertices, bytes);
+        glUnmapBuffer(GL_ARRAY_BUFFER);
+    } else
+#endif
+    {
+        glBufferSubData(GL_ARRAY_BUFFER, offset, bytes, vertices);
+    }
+    PcGu_ApplyFixedState(state, through);
+    PcGu_ApplyUniforms(state, through, uniformsDirty, lightingDirty);
     glDrawArrays(GL_TRIANGLES, (GLint)sVboCursor, (GLsizei)count);
     sVboCursor += count;
+}
+
+#ifdef TARGET_VITA
+typedef struct {
+    PcGuState state;
+    const PcGuVertex* vertices;
+    size_t count;
+    bool through, uniformsDirty, lightingDirty;
+} PcGuDrawJob;
+
+static void PcGu_RunDraw(void* data) {
+    const PcGuDrawJob* job = data;
+    PcGu_Draw(&job->state, job->vertices, job->count, job->through, job->uniformsDirty, job->lightingDirty);
+}
+#endif
+
+static void PcGu_Submit(const PcGuVertex* vertices, size_t count, bool through) {
+    if (!count) {
+        return;
+    }
+#ifdef TARGET_VITA
+    /* Fast3D reuses both the state and vertex scratch space immediately. */
+    size_t bytes = count * sizeof(*vertices);
+    PcGuDrawJob local;
+    PcGuDrawJob* job = OotVitaRender_Reserve(PcGu_RunDraw, sizeof(*job) + bytes);
+    if (!job) {
+        job = &local;
+    }
+    job->state = sState;
+    job->count = count;
+    job->through = through;
+    job->uniformsDirty = sUniformsDirty;
+    job->lightingDirty = sLightingDirty;
+    if (job == &local) {
+        job->vertices = vertices;
+        OotVitaRender_Call(PcGu_RunDraw, job);
+    } else {
+        job->vertices = memcpy(job + 1, vertices, bytes);
+    }
+#else
+    PcGu_Draw(&sState, vertices, count, through, sUniformsDirty, sLightingDirty);
+#endif
+    sUniformsDirty = sLightingDirty = false;
 }
 
 void sceGuDrawArray(int prim, int vtype, int count, const void* indices, const void* vertices) {
@@ -1156,6 +1439,11 @@ void sceGuDrawArray(int prim, int vtype, int count, const void* indices, const v
     size_t outCount = 0;
 
     if (count <= 0 || vertices == NULL) {
+        return;
+    }
+    if (prim == GU_TRIANGLES && count <= PC_GU_VBO_VERTICES &&
+        vtype == (GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_NORMAL_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_3D)) {
+        PcGu_Submit(vertices, count, false);
         return;
     }
     PcGu_ComputeLayout(vtype, &layout);
@@ -1246,7 +1534,7 @@ void sceGuDrawArray(int prim, int vtype, int count, const void* indices, const v
 void sceGuClear(int flags) {
     GLbitfield mask = 0;
 
-    PcGu_ApplyFixedState(true);
+    PcGu_ApplyFixedState(&sState, true);
     if (flags & GU_COLOR_BUFFER_BIT) {
         float c[4];
 

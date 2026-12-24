@@ -42,11 +42,15 @@ unsigned int PcGu_GetFramebuffer(void);
 /* Rebinds the GE emulation's GL objects after other code drew with GL. */
 void PcGu_RestoreState(void);
 /* Synchronous CPU access to the render target, as VRAM gives on the PSP. */
+#ifdef TARGET_VITA
+bool PcGu_CopyPauseBackground(bool capture);
+#endif
 void PcGu_ReadColor(uint32_t* rgba, int stride);
 void PcGu_WriteColor(const uint32_t* rgba, int stride);
 bool PcGu_ReadDepth(int x, int y, uint16_t* depth);
 
 /* Textures: the PC texture manager owns GL texture names. */
+void PcGu_InvalidateTextureBinding(void);
 void PcGu_BindTexture(unsigned int glTexture, int width, int height);
 
 /* Subset of the sceGu API. */

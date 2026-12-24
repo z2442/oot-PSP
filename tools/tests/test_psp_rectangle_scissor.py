@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory(prefix="oot-rectangle-scissor-") as directory:
     path = Path(directory)
     (path / "test.c").write_text(
         preamble
-        + section(interpreter, "static void gfx_draw_rectangle(", "#if defined(TARGET_PSP)\ntypedef struct GfxRectAxisSegment")
+        + section(interpreter, "static void gfx_draw_rectangle(", "#if GFX_PSP_GE\ntypedef struct GfxRectAxisSegment")
         + section(backend, "static void gfx_scegu_set_viewport(", "static void gfx_scegu_set_use_alpha(")
         + tests
     )

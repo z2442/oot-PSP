@@ -31,6 +31,11 @@ static bool sFullscreen;
 static bool sVSync;
 static OotPcVideoAspect sAspect;
 static int sFrameRate;
+static const char* const sAspectNames[OOT_PC_VIDEO_ASPECT_COUNT] = {
+    [OOT_PC_VIDEO_ASPECT_4_3] = "4:3",
+    [OOT_PC_VIDEO_ASPECT_16_9] = "16:9",
+    [OOT_PC_VIDEO_ASPECT_16_9_STRETCH] = "16:9 Stretch",
+};
 
 static const OotPcWindowSize* OotPcVideo_Presets(void) {
     return (sAspect == OOT_PC_VIDEO_ASPECT_4_3) ? sWindowSizes4x3 : sWindowSizes16x9;
@@ -62,8 +67,17 @@ void OotPcVideo_Load(void) {
         int value;
         char text[16];
 
-        if (sscanf(line, " aspect = %15s", text) == 1) {
-            sAspect = (strcmp(text, "4:3") == 0) ? OOT_PC_VIDEO_ASPECT_4_3 : OOT_PC_VIDEO_ASPECT_16_9;
+        if (sscanf(line, " aspect = %15[^\r\n#]", text) == 1) {
+            size_t len = strlen(text);
+            while (len && (text[len - 1] == ' ' || text[len - 1] == '\t')) {
+                text[--len] = 0;
+            }
+            for (int i = 0; i < OOT_PC_VIDEO_ASPECT_COUNT; i++) {
+                if (strcmp(text, sAspectNames[i]) == 0) {
+                    sAspect = i;
+                    break;
+                }
+            }
         } else if (sscanf(line, " fps = %d", &value) == 1) {
             sFrameRate = (value == 60) ? 60 : 20;
         } else if (sscanf(line, " window_size = %d x %d", &width, &height) == 2) {
@@ -97,6 +111,9 @@ int OotPcVideo_Save(void) {
 }
 
 static void OotPcVideo_ApplyWindowSize(void) {
+#ifdef TARGET_VITA
+    return;
+#endif
     SDL_Window* window = OotPcRenderer_GetWindow();
 
     if (window == NULL || sFullscreen) {
@@ -107,6 +124,9 @@ static void OotPcVideo_ApplyWindowSize(void) {
 }
 
 void OotPcVideo_Apply(void) {
+#ifdef TARGET_VITA
+    return;
+#endif
     SDL_Window* window = OotPcRenderer_GetWindow();
 
     if (window == NULL) {
@@ -201,15 +221,22 @@ OotPcVideoAspect OotPcVideo_GetAspect(void) {
 }
 
 const char* OotPcVideo_GetAspectName(void) {
-    return (sAspect == OOT_PC_VIDEO_ASPECT_4_3) ? "4:3" : "16:9";
+    return sAspectNames[sAspect];
+}
+
+int OotPspVideo_IsStretchActive(void) {
+    return sAspect == OOT_PC_VIDEO_ASPECT_16_9_STRETCH;
 }
 
 void OotPcVideo_CycleAspect(int direction) {
     int width;
     int height;
 
-    (void)direction;
-    sAspect = (sAspect == OOT_PC_VIDEO_ASPECT_4_3) ? OOT_PC_VIDEO_ASPECT_16_9 : OOT_PC_VIDEO_ASPECT_4_3;
+    bool wasNarrow = sAspect == OOT_PC_VIDEO_ASPECT_4_3;
+    sAspect = ((int)sAspect + (direction < 0 ? -1 : 1) + OOT_PC_VIDEO_ASPECT_COUNT) % OOT_PC_VIDEO_ASPECT_COUNT;
+    if (wasNarrow == (sAspect == OOT_PC_VIDEO_ASPECT_4_3)) {
+        return;
+    }
     /* Keep the window's height and give it the new shape. */
     OotPcVideo_GetCurrentSize(&width, &height);
     sWindowHeight = height;

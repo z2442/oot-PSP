@@ -4,6 +4,9 @@
 #include "oot_pc_asset_loader.h"
 #include "oot_pc_platform.h"
 #include "oot_psp_asset_loader.h"
+#ifdef TARGET_VITA
+#include "oot_psp_texture.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +44,11 @@ static void JoinPath(char* out, size_t outSize, const char* baseDir, const char*
 }
 
 int OotPc_AssetInit(const char* baseDir, OotPcAssetProgressFn progress) {
+#ifdef TARGET_VITA
+    static const char* const romNames[] = { "baserom.z64", "data/baserom.z64" };
+#else
     static const char* const romNames[] = { "data/baserom.z64", "data/basrom.z64" };
+#endif
     char packedPath[1024];
     char path[1024];
     size_t expected = OotPc_PackedSize();
@@ -61,7 +68,11 @@ int OotPc_AssetInit(const char* baseDir, OotPcAssetProgressFn progress) {
         }
         if (romPath == NULL) {
             if (progress != NULL) {
+#ifdef TARGET_VITA
+                progress(0, "Place your NTSC 1.0 ROM at ux0:data/oot/baserom.z64", 1);
+#else
                 progress(0, "ROM not found: put baserom.z64 (NTSC 1.0) in the data folder", 1);
+#endif
             }
             return 0;
         }
@@ -92,6 +103,20 @@ int OotPc_AssetInit(const char* baseDir, OotPcAssetProgressFn progress) {
         return 0;
     }
     fclose(f);
+#ifdef TARGET_VITA
+    /* PSP stores little-endian texture words. Normalize once, before
+     * publishing the image, so partial reads keep the correct byte order. */
+    for (i = 0; i < gOotPspExternalAssetTextureRangeCount; i++) {
+        const OotPspExternalAssetTextureRange* range = &gOotPspExternalAssetTextureRanges[i];
+        size_t offset = range->vromStart - OOT_PC_ASSET_VROM_BASE;
+        size_t length = range->vromEnd - range->vromStart;
+
+        if (offset > expected || length > expected - offset) {
+            OotPc_Fatal("Invalid texture range in Vita asset table");
+        }
+        OotPsp_TextureWordsToBytes(sAssetImage + offset, length);
+    }
+#endif
     sAssetImageSize = expected;
     return 1;
 }

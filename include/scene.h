@@ -53,7 +53,7 @@ typedef struct Spawn {
 } Spawn;
 
 // Scene commands
-#if PLATFORM_PC
+#if PLATFORM_PC && !defined(TARGET_VITA)
 /* 64-bit: the command payload word is pointer-sized and lives at offset 0x08,
  * so every non-pointer payload field moves from 0x04+n to 0x08+n. */
 typedef uintptr_t SCmdWord;
@@ -269,7 +269,7 @@ typedef union SceneCmd {
     SCmdAltHeaders        altHeaders;
 } SceneCmd; // size = 0x8
 
-#if PLATFORM_PC
+#if PLATFORM_PC && !defined(TARGET_VITA)
 _Static_assert(sizeof(SceneCmd) == 0x10, "PC scene commands are 16 bytes");
 _Static_assert(offsetof(SCmdMiscSettings, area) == 0x08, "PC scene payload word at 0x08");
 _Static_assert(offsetof(SCmdWindSettings, x) == 0x08, "PC scene payload bytes at 0x08");

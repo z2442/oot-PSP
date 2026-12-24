@@ -8,6 +8,9 @@
 #include "oot_psp_audio_backend.h"
 #include "oot_pc_input.h"
 #include "oot_pc_platform.h"
+#ifdef TARGET_VITA
+#include "port/vita/thread_affinity.h"
+#endif
 
 #include <SDL2/SDL.h>
 #include <stdarg.h>
@@ -52,6 +55,14 @@ uint64_t OotPc_GetMicroseconds(void) {
 }
 
 void OotPc_SleepMicroseconds(uint64_t usec) {
+#ifdef TARGET_VITA
+    /* The kernel accepts microseconds. Sleep through the sub-ms tail. */
+    while (usec) {
+        unsigned int delay = usec > 1000000 ? 1000000 : (unsigned int)usec;
+        sceKernelDelayThread(delay);
+        usec -= delay;
+    }
+#else
     uint64_t end = OotPc_GetMicroseconds() + usec;
 
     /* SDL_Delay has millisecond granularity; finish the tail with yields. */
@@ -61,6 +72,7 @@ void OotPc_SleepMicroseconds(uint64_t usec) {
     while (OotPc_GetMicroseconds() < end) {
         SDL_Delay(0);
     }
+#endif
 }
 
 OSTime osGetTime(void) {
@@ -159,6 +171,9 @@ void osSetEventMesg(UNUSED OSEvent e, UNUSED OSMesgQueue* mq, UNUSED OSMesg msg)
 /* --- Timers: one service thread for every OSTimer --- */
 
 static int OotPc_TimerThread(UNUSED void* arg) {
+#ifdef TARGET_VITA
+    OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_2);
+#endif
     SDL_LockMutex(sTimerLock);
     while (sTimerThreadRunning) {
         uint64_t now = OotPc_GetMicroseconds();

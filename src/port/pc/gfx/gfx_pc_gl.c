@@ -17,6 +17,9 @@
 
 #include "ultra64.h"
 #include "gfx_pc_gu.h"
+#ifdef TARGET_VITA
+#include "port/vita/render_queue.h"
+#endif
 #include "gfx_pc_gl_loader.h"
 #include "gfx_cc.h"
 #include "gfx_fast3d.h"
@@ -44,7 +47,11 @@ static int sScreenHeight = 720;
 #define TEXMAN_MAX_TEXTURES 513
 /* Matches the PSP's slot limit; storage is GPU memory, so the byte budget is
  * far larger than EDRAM and cache flushes are correspondingly rarer. */
+#ifdef TARGET_VITA
+#define TEXMAN_PC_BUDGET_BYTES (12U * 1024U * 1024U)
+#else
 #define TEXMAN_PC_BUDGET_BYTES (256U * 1024U * 1024U)
+#endif
 
 typedef struct PcTexture {
     GLuint name;
@@ -61,6 +68,10 @@ static uint32_t* sTextureConvert;
 static size_t sTextureConvertCapacity;
 
 static unsigned int texman_size_bytes(int width, int height, unsigned int type) {
+#ifdef TARGET_VITA
+    /* Indexed and reversed packed formats expand to RGBA on this backend. */
+    return (unsigned int)(width * height * 4);
+#else
     switch (type) {
         case GU_PSM_T8:
             return (unsigned int)(width * height);
@@ -71,6 +82,7 @@ static unsigned int texman_size_bytes(int width, int height, unsigned int type) 
         default:
             return (unsigned int)(width * height * 4);
     }
+#endif
 }
 
 void texman_clear(void) {
@@ -80,7 +92,7 @@ void texman_clear(void) {
 }
 
 int gfx_vram_space_available(void) {
-    return (TEXMAN_PC_BUDGET_BYTES - sTextureBytesUsed) > (32 * 1024);
+    return sTextureBytesUsed + 32 * 1024 < TEXMAN_PC_BUDGET_BYTES;
 }
 
 int texman_vram_space_available(unsigned int size) {
@@ -91,6 +103,36 @@ int texman_texture_slot_available(void) {
     return sTextureCount < (TEXMAN_MAX_TEXTURES - 1);
 }
 
+#ifdef TARGET_VITA
+/* Amortize the round trip to the GL thread during scene loads. */
+static void PcGl_CreateTextures(void* data) {
+    unsigned int first = *(unsigned int*)data;
+    GLuint names[16];
+    unsigned int count = TEXMAN_MAX_TEXTURES - first;
+
+    if (count > 16) {
+        count = 16;
+    }
+    glGenTextures(count, names);
+    for (unsigned int i = 0; i < count; i++) {
+        sTextures[first + i].name = names[i];
+    }
+}
+
+typedef struct {
+    GLuint name;
+    int width, height;
+    const void* pixels;
+} PcGlUpload;
+
+static void PcGl_Upload(void* data) {
+    const PcGlUpload* upload = data;
+    glBindTexture(GL_TEXTURE_2D, upload->name);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, upload->width, upload->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, upload->pixels);
+    PcGu_InvalidateTextureBinding();
+}
+#endif
+
 unsigned int texman_create(void) {
     if (!texman_texture_slot_available()) {
         sTextureBound = 0;
@@ -98,7 +140,11 @@ unsigned int texman_create(void) {
     }
     sTextureCount++;
     if (sTextures[sTextureCount].name == 0) {
+#ifdef TARGET_VITA
+        OotVitaRender_Call(PcGl_CreateTextures, &sTextureCount);
+#else
         glGenTextures(1, &sTextures[sTextureCount].name);
+#endif
     }
     sTextures[sTextureCount].width = 0;
     sTextures[sTextureCount].height = 0;
@@ -116,6 +162,7 @@ void texman_bind_tex(unsigned int num) {
 }
 
 void texman_invalidate_binding(void) {
+    PcGu_InvalidateTextureBinding();
 }
 
 static void texman_upload_pc(int width, int height, unsigned int type, const void* buffer) {
@@ -130,6 +177,7 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
     texture = &sTextures[sTextureBound];
 
     switch (type) {
+#ifndef TARGET_VITA
         case GU_PSM_5551:
             dataType = GL_UNSIGNED_SHORT_1_5_5_5_REV;
             break;
@@ -140,6 +188,11 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
             format = GL_RGB;
             dataType = GL_UNSIGNED_SHORT_5_6_5_REV;
             break;
+#else
+        case GU_PSM_5551:
+        case GU_PSM_4444:
+        case GU_PSM_5650:
+#endif
         case GU_PSM_T8: {
             /* The PSP binds T8 textures with an intensity CLUT (I -> IIII). */
             const size_t count = (size_t)width * height;
@@ -154,6 +207,26 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
                 }
             }
             for (size_t i = 0; i < count; i++) {
+#ifdef TARGET_VITA
+                if (type != GU_PSM_T8) {
+                    uint16_t p;
+                    memcpy(&p, src + 2 * i, sizeof(p));
+                    if (type == GU_PSM_5551) {
+                        /* Fast3D already moved the one-bit alpha to bit 15.
+                         * Expand it separately from the five-bit color channels. */
+                        uint32_t rgb = (p & 31U) | ((p & 0x3E0U) << 3) | ((p & 0x7C00U) << 6);
+                        sTextureConvert[i] = (rgb << 3) | ((rgb >> 2) & 0x070707U) |
+                                             ((p & 0x8000U) ? 0xFF000000U : 0);
+                    } else if (type == GU_PSM_4444) {
+                        sTextureConvert[i] = ((p & 15) | ((p & 240) << 4) | ((p & 3840) << 8) |
+                                              ((uint32_t)(p & 61440) << 12)) * 17U;
+                    } else {
+                        sTextureConvert[i] = 0xff000000U | (p & 31) * 255 / 31 |
+                            (((p >> 5) & 63) * 255 / 63 << 8) | ((p >> 11) * 255 / 31 << 16);
+                    }
+                    continue;
+                }
+#endif
                 sTextureConvert[i] = src[i] * 0x01010101U;
             }
             pixels = sTextureConvert;
@@ -163,8 +236,23 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
             break;
     }
 
+#ifdef TARGET_VITA
+    /* Vita converts every input to tightly packed RGBA before upload. */
+    size_t bytes = (size_t)width * height * 4;
+    PcGlUpload* upload = OotVitaRender_Reserve(PcGl_Upload, sizeof(*upload) + bytes);
+    if (upload) {
+        *upload = (PcGlUpload){ texture->name, width, height, memcpy(upload + 1, pixels, bytes) };
+    } else {
+        PcGlUpload local = { texture->name, width, height, pixels };
+        OotVitaRender_Call(PcGl_Upload, &local);
+    }
+#else
     glBindTexture(GL_TEXTURE_2D, texture->name);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, format, dataType, pixels);
+    /* Uploads bind directly, bypassing the draw cache. The next draw must
+     * rebind its own texture and restore its sampling parameters. */
+    PcGu_InvalidateTextureBinding();
+#endif
     texture->width = width;
     texture->height = height;
     /* Re-uploads (shadow masks, dynamic textures) replace their storage. */
@@ -899,6 +987,16 @@ static uint32_t* gfx_pc_framebuffer_scratch(void) {
     return sFramebufferCopy;
 }
 
+#ifdef TARGET_VITA
+static void PcGl_ReadFrame(void* pixels) {
+    PcGu_ReadColor(pixels, SCR_WIDTH);
+}
+
+static void PcGl_WriteFrame(void* pixels) {
+    PcGu_WriteColor(pixels, SCR_WIDTH);
+}
+#endif
+
 void gfx_scegu_apply_vismono(uint8_t primR, uint8_t primG, uint8_t primB, uint8_t alpha, uint8_t envR, uint8_t envG,
                              uint8_t envB) {
     uint32_t* pixels;
@@ -910,7 +1008,11 @@ void gfx_scegu_apply_vismono(uint8_t primR, uint8_t primG, uint8_t primB, uint8_
     if (pixels == NULL) {
         return;
     }
+#ifdef TARGET_VITA
+    OotVitaRender_Call(PcGl_ReadFrame, pixels);
+#else
     PcGu_ReadColor(pixels, SCR_WIDTH);
+#endif
     for (int i = 0; i < SCR_WIDTH * SCR_HEIGHT; i++) {
         const uint32_t pixel = pixels[i];
         const unsigned int r = pixel & 0xFF;
@@ -926,7 +1028,11 @@ void gfx_scegu_apply_vismono(uint8_t primR, uint8_t primG, uint8_t primB, uint8_
 
         pixels[i] = (pixel & 0xFF000000U) | (outB << 16) | (outG << 8) | outR;
     }
+#ifdef TARGET_VITA
+    OotVitaRender_Call(PcGl_WriteFrame, pixels);
+#else
     PcGu_WriteColor(pixels, SCR_WIDTH);
+#endif
 }
 
 /* Shadow masks: the PSP draws stamps with stencil-replaced alpha. The result
@@ -1059,9 +1165,11 @@ bool gfx_scegu_depth_test(int32_t x, int32_t y, float projectedZ) {
 static bool sPauseBgActive;
 static bool sPauseBgCaptureRequested;
 static bool sPauseBgCaptured;
+#ifndef TARGET_VITA
 static uint32_t* sPauseBgBuffer;
 static int sPauseBgWidth;
 static int sPauseBgHeight;
+#endif
 
 void gfx_scegu_request_pause_background(void) {
     sPauseBgCaptureRequested = true;
@@ -1143,6 +1251,16 @@ static void gfx_pc_start_frame(void) {
     active_texture_tile = -1;
     sAppliedShader = NULL;
 
+#ifdef TARGET_VITA
+    if (sPauseBgCaptureRequested) {
+        /* The game target already contains the background on this frame. */
+        sPauseBgCaptured = PcGu_CopyPauseBackground(true);
+        sPauseBgCaptureRequested = false;
+    } else if (sPauseBgActive && sPauseBgCaptured) {
+        sPauseBgCaptured = PcGu_CopyPauseBackground(false);
+    }
+    hasPauseBackground = sPauseBgActive && sPauseBgCaptured;
+#else
     if (sPauseBgCaptureRequested) {
         const size_t needed = (size_t)SCR_WIDTH * SCR_HEIGHT;
 
@@ -1163,6 +1281,7 @@ static void gfx_pc_start_frame(void) {
     if (hasPauseBackground) {
         PcGu_WriteColor(sPauseBgBuffer, SCR_WIDTH);
     }
+#endif
 
     sceGuDisable(GU_SCISSOR_TEST);
     sceGuDepthMask(GU_TRUE);

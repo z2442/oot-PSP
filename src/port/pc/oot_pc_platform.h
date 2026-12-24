@@ -13,7 +13,12 @@
  * On Windows, OotPcMemory_ReserveLowAddressSpace() claims all free address
  * space below 4 GiB before the game thread starts; anything allocated after
  * it (thread stacks, heap growth, VirtualAlloc) lands high. */
+#ifdef TARGET_VITA
+/* Vita user memory starts above segmented addresses and ROM handles. */
+#define OOT_PC_LOW_ADDRESS_LIMIT 0x80000000U
+#else
 #define OOT_PC_LOW_ADDRESS_LIMIT 0x100000000ULL
+#endif
 
 void OotPcMemory_ReserveLowAddressSpace(void);
 /* Zeroed, page-aligned memory guaranteed to be above 4 GiB. */

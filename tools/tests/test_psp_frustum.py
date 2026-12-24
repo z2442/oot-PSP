@@ -52,7 +52,7 @@ clip_x = section("static inline float gfx_transform_clip_x(", "static void gfx_u
 projection_name = re.search(r'const struct GfxVfpuTransformState transformState = \{\s*[^,]+,\s*(\w+(?:\.\w+)?),', source)[1]
 projection += 'static const float (*cpu_projection(void))[4] { return ' + projection_name + '; }\n'
 load_x = section("        float w = d->_w;", "        const float y = d->_y;")
-classify = section("        uint32_t clipRej = 0;", "\n#if !defined(TARGET_PSP)\n        d->x = model_vec[0];")
+classify = section("        uint32_t clipRej = 0;", "\n#if !GFX_PSP_GE\n        d->x = model_vec[0];")
 clipping = section("// Bits for clipping", "static inline float vec3_dot(")
 clipping += section("static inline float vec4_dot(", "static struct LoadedVertex temp_a[12];")
 clipping += section("static struct LoadedVertex temp_a[12];", "static void gfx_flush(void) {")

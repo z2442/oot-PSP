@@ -11,6 +11,9 @@
 
 #ifdef __APPLE__
 #include <CoreText/CoreText.h>
+#elif defined(TARGET_VITA)
+#include <SDL2/SDL.h>
+#include <SDL2/SDL2_gfxPrimitives.h>
 #else
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -60,7 +63,9 @@ static GLint uMode;
 static GLint uTexel;
 static GLint uTex;
 static OverlayAtlas sAtlases[OVERLAY_MAX_ATLASES];
+#ifndef TARGET_VITA
 static unsigned int sUseCounter;
+#endif
 static OverlayVertex sVertices[OVERLAY_MAX_VERTICES];
 static int sVertexCount;
 static int sBatchMode = -1;
@@ -75,6 +80,9 @@ static int sBgWidth[2];
 static int sBgHeight[2];
 static bool sBgValid;
 
+#ifdef TARGET_VITA
+#include "port/vita/overlay_shaders.h"
+#else
 static const char* sVertexShader = "#version 330 core\n"
                                    "layout(location = 0) in vec2 aPos;\n"
                                    "layout(location = 1) in vec2 aUv;\n"
@@ -116,15 +124,23 @@ static const char* sFragmentShader =
     "    }\n"
     "}\n";
 
+#endif
 static GLuint Overlay_CompileShader(GLenum type, const char* source) {
     GLuint shader = glCreateShader(type);
     GLint ok = 0;
 
+#ifdef TARGET_VITA
+    if (shader == 0) {
+        return 0;
+    }
+    vglCgShaderSource(shader, 1, &source, NULL);
+#else
     glShaderSource(shader, 1, &source, NULL);
+#endif
     glCompileShader(shader);
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
     if (!ok) {
-        char log[1024];
+        char log[1024] = { 0 };
 
         glGetShaderInfoLog(shader, sizeof(log), NULL, log);
         fprintf(stderr, "oot-pc overlay shader compile failed:\n%s\n", log);
@@ -150,10 +166,15 @@ static bool Overlay_Init(void) {
     sProgram = glCreateProgram();
     glAttachShader(sProgram, vs);
     glAttachShader(sProgram, fs);
+#ifdef TARGET_VITA
+    glBindAttribLocation(sProgram, 0, "aPos");
+    glBindAttribLocation(sProgram, 1, "aUv");
+    glBindAttribLocation(sProgram, 2, "aColor");
+#endif
     glLinkProgram(sProgram);
     glGetProgramiv(sProgram, GL_LINK_STATUS, &ok);
     if (!ok) {
-        char log[1024];
+        char log[1024] = { 0 };
 
         glGetProgramInfoLog(sProgram, sizeof(log), NULL, log);
         fprintf(stderr, "oot-pc overlay shader link failed:\n%s\n", log);
@@ -184,6 +205,39 @@ static bool Overlay_Init(void) {
 /* ------------------------------------------------------------------------ */
 /* Font atlases */
 
+#ifdef TARGET_VITA
+/* SDL2_gfx caches glyphs by character, even across software renderers.
+ * Build one bitmap while its renderer is alive and scale only the metrics. */
+static void Overlay_BuildAtlas(OverlayAtlas* atlas) {
+    SDL_Surface* image = SDL_CreateRGBSurfaceWithFormat(0, 160, 60, 32, SDL_PIXELFORMAT_ABGR8888);
+    SDL_Renderer* renderer = image ? SDL_CreateSoftwareRenderer(image) : NULL;
+    if (!renderer) {
+        SDL_FreeSurface(image);
+        return;
+    }
+    memset(atlas, 0, sizeof(*atlas));
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+    for (int i = 0; i < OVERLAY_GLYPH_COUNT; i++) {
+        int x = i % 16 * 10 + 1;
+        int y = i / 16 * 10 + 1;
+        OverlayGlyph* g = &atlas->glyphs[i];
+        characterRGBA(renderer, x, y, OVERLAY_FIRST_GLYPH + i, 255, 255, 255, 255);
+        g->u0 = x / 160.f;
+        g->u1 = (x + 8) / 160.f;
+        g->v0 = y / 60.f;
+        g->v1 = (y + 8) / 60.f;
+    }
+    SDL_RenderPresent(renderer);
+    glGenTextures(1, &atlas->texture);
+    glBindTexture(GL_TEXTURE_2D, atlas->texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 160, 60, 0, GL_RGBA, GL_UNSIGNED_BYTE, image->pixels);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    SDL_DestroyRenderer(renderer);
+    SDL_FreeSurface(image);
+}
+#else
 static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
 #ifdef __APPLE__
     CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem, pixelSize, NULL);
@@ -315,9 +369,9 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
 
     glGenTextures(1, &atlas->texture);
     glBindTexture(GL_TEXTURE_2D, atlas->texture);
+    /* The game also uploads tightly packed texture rows. */
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, atlasWidth, atlasHeight, 0, GL_RED, GL_UNSIGNED_BYTE, pixels);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -337,17 +391,30 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas, int pixelSize) {
     free(pixels);
 }
 
+#endif
 static OverlayAtlas* Overlay_GetAtlas(float pixelSize) {
     int size = (int)(pixelSize + 0.5f);
     OverlayAtlas* victim = &sAtlases[0];
-    int i;
 
     if (size < 6) {
         size = 6;
     } else if (size > 160) {
         size = 160;
     }
-    for (i = 0; i < OVERLAY_MAX_ATLASES; i++) {
+#ifdef TARGET_VITA
+    if (!victim->texture) {
+        Overlay_BuildAtlas(victim);
+    }
+    if (victim->pixelSize != size) {
+        victim->pixelSize = size;
+        for (int i = 0; i < OVERLAY_GLYPH_COUNT; i++) {
+            OverlayGlyph* g = &victim->glyphs[i];
+            g->width = g->advance = (size * 3 + 2) / 5;
+            g->height = g->originY = size * 4 / 5;
+        }
+    }
+#else
+    for (int i = 0; i < OVERLAY_MAX_ATLASES; i++) {
         if (sAtlases[i].texture != 0 && sAtlases[i].pixelSize == size) {
             sAtlases[i].lastUse = ++sUseCounter;
             return &sAtlases[i];
@@ -361,6 +428,7 @@ static OverlayAtlas* Overlay_GetAtlas(float pixelSize) {
     }
     Overlay_BuildAtlas(victim, size);
     victim->lastUse = ++sUseCounter;
+#endif
     return victim;
 }
 

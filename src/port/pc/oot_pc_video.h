@@ -25,7 +25,9 @@ bool OotPcVideo_IsVSyncEnabled(void);
  * 16:9 widens the 3D view and anchors the HUD (the PSP widescreen path). */
 typedef enum OotPcVideoAspect {
     OOT_PC_VIDEO_ASPECT_4_3,
-    OOT_PC_VIDEO_ASPECT_16_9
+    OOT_PC_VIDEO_ASPECT_16_9,
+    OOT_PC_VIDEO_ASPECT_16_9_STRETCH,
+    OOT_PC_VIDEO_ASPECT_COUNT
 } OotPcVideoAspect;
 OotPcVideoAspect OotPcVideo_GetAspect(void);
 const char* OotPcVideo_GetAspectName(void);

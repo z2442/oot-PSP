@@ -8,6 +8,8 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(TARGET_VITA)
+#include <malloc.h>
 #else
 #include <sys/mman.h>
 #ifdef __APPLE__
@@ -64,6 +66,9 @@ void* OotPcMemory_AllocHigh(size_t size) {
         return NULL;
     }
     return ptr;
+#elif defined(TARGET_VITA)
+    void* ptr = memalign(4096, size);
+    return ptr ? memset(ptr, 0, size) : NULL;
 #else
     void* ptr = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
@@ -76,6 +81,8 @@ void OotPcMemory_FreeHigh(void* ptr) {
     if (ptr != NULL) {
         VirtualFree(ptr, 0, MEM_RELEASE);
     }
+#elif defined(TARGET_VITA)
+    free(ptr);
 #else
     (void)ptr;
 #endif
@@ -144,6 +151,9 @@ int OotPsp_IsRuntimeByteRange(const void* ptr, size_t size) {
             return 1;
         }
     }
+#elif defined(TARGET_VITA)
+    extern char __bss_start__[], __bss_end__[];
+    return OotPcMemory_RangeWithin(start, end, (uintptr_t)__bss_start__, (uintptr_t)__bss_end__);
 #elif defined(__APPLE__)
     pthread_t thread = pthread_self();
     uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(thread);

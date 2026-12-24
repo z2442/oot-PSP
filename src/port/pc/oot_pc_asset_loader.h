@@ -14,6 +14,12 @@
 #define OOT_PC_EXTERNAL_ASSET_NATIVE 1
 #define OOT_PC_PACKED_ASSET_PATH "data/segments/oot_pc_assets.bin"
 
+#ifdef TARGET_VITA
+#include "oot_psp_asset_loader.h"
+typedef OotPspExternalAsset OotPcExternalAsset;
+#define gOotPcExternalAssets gOotPspExternalAssets
+#define gOotPcExternalAssetCount gOotPspExternalAssetCount
+#else
 typedef struct OotPcExternalAsset {
     uintptr_t vromStart;
     uintptr_t vromEnd;
@@ -26,6 +32,7 @@ typedef struct OotPcExternalAsset {
 
 extern const OotPcExternalAsset gOotPcExternalAssets[];
 extern const size_t gOotPcExternalAssetCount;
+#endif
 
 /* Progress/error reporting for the first-launch conversion (permille 0..1000). */
 typedef void (*OotPcAssetProgressFn)(uint32_t permille, const char* status, int isError);
@@ -47,7 +54,8 @@ const OotPcExternalAsset* OotPc_FindAsset(uintptr_t vrom);
  * The builder frees the result with free(). */
 typedef uint8_t* (*OotPcSegmentSourceFn)(void* ctx, const OotPcExternalAsset* asset, size_t size);
 
-/* Converts every asset into packed (OotPc_PackedSize() bytes, zero-filled by the caller). */
+/* Converts every asset into packed (OotPc_PackedSize() bytes, zero-filled by the caller).
+ * Pass NULL and zero for stage2 and stage2Size to keep the 32-bit asset layout. */
 int OotPcAssetBuilder_Convert(OotPcSegmentSourceFn source, void* ctx, uint8_t* packed, size_t packedSize,
                               const uint8_t* stage1, size_t stage1Size, const uint8_t* stage2, size_t stage2Size,
                               OotPcAssetProgressFn progress);

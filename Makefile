@@ -37,6 +37,9 @@ COMPILER ?= ido
 #   gc-eu-mq       GameCube Europe/PAL Master Quest
 #   gc-jp-ce       GameCube Japan (Collector's Edition disc)
 #   ique-cn        iQue Player (Simplified Chinese)
+ifneq ($(filter vita-port,$(MAKECMDGOALS)),)
+VERSION ?= ntsc-1.0
+endif
 VERSION ?= gc-eu-mq-dbg
 # Number of threads to extract and compress with. `nproc` is not available by
 # default on macOS, while getconf is available on both macOS and Linux.
@@ -270,7 +273,7 @@ endif
 
 #### Tools ####
 # Desktop builds restore generated headers without invoking MIPS tools.
-ifneq ($(if $(MAKECMDGOALS),$(filter-out pc-port pc-port-clean pc-port-objects,$(MAKECMDGOALS)),default),)
+ifneq ($(if $(MAKECMDGOALS),$(filter-out vita-port pc-port pc-port-clean pc-port-objects,$(MAKECMDGOALS)),default),)
 ifneq ($(shell type $(MIPS_BINUTILS_PREFIX)ld >/dev/null 2>/dev/null; echo $$?), 0)
   $(error Unable to find $(MIPS_BINUTILS_PREFIX)ld. Please install or build MIPS binutils, commonly mips-linux-gnu. (or set MIPS_BINUTILS_PREFIX if your MIPS binutils install uses another prefix))
 endif
@@ -1928,6 +1931,9 @@ psp-port-clean:
 
 #### PC Port (Windows x86-64 or native macOS, OpenGL, SDL2) ####
 # See docs/pc-port.md. Keep the MinGW cross-build available on every host.
+ifneq ($(filter vita-port,$(MAKECMDGOALS)),)
+PC_PORT_TARGET := vita
+endif
 PC_PORT_TARGET ?= $(if $(filter macos,$(DETECTED_OS)),macos,windows)
 ifeq ($(PC_PORT_TARGET),macos)
 PC_PORT_BUILD_DIR ?= build/pc-port-macos/$(VERSION)
@@ -1941,8 +1947,13 @@ PC_PORT_BUILD_DIR ?= build/pc-port/$(VERSION)
 PC_PORT_CC ?= x86_64-w64-mingw32-gcc
 PC_PORT_HOST_FLAGS := -Wno-builtin-declaration-mismatch -mno-ms-bitfields
 PC_PORT_SDL_FLAGS = -I$(PC_PORT_SDL2_DIR)/include
+else ifeq ($(PC_PORT_TARGET),vita)
+PC_PORT_BUILD_DIR ?= build/vita-port/$(VERSION)
+PC_PORT_CC ?= arm-vita-eabi-gcc
+PC_PORT_HOST_FLAGS := -DTARGET_VITA -Wno-builtin-declaration-mismatch -ffunction-sections -fdata-sections
+PC_PORT_SDL_FLAGS := -I$(VITASDK)/arm-vita-eabi/include/SDL2
 else
-$(error PC_PORT_TARGET must be windows or macos)
+$(error PC_PORT_TARGET must be windows, vita or macos)
 endif
 PC_PORT_SDL2_DIR ?= tools/pc/deps/SDL2
 
@@ -2033,6 +2044,7 @@ PC_PORT_PLATFORM_SOURCES := \
 	src/port/pc/libultra_pc.c \
 	src/port/pc/oot_pc_asset_builder.c \
 	src/port/pc/oot_pc_asset_loader.c \
+	src/port/pc/oot_pc_effects.c \
 	src/port/pc/oot_pc_audio.c \
 	src/port/pc/oot_pc_game.c \
 	src/port/pc/oot_pc_home_menu.c \
@@ -2053,16 +2065,27 @@ PC_PORT_PLATFORM_SOURCES := \
 	src/port/psp/oot_psp_audiomgr.c \
 	src/port/psp/oot_psp_frame_interpolation.c \
 	src/port/psp/oot_psp_mixer.c
+ifeq ($(PC_PORT_TARGET),vita)
+PC_PORT_PLATFORM_SOURCES := $(filter-out %/gfx_pc_gl_loader.c,$(PC_PORT_PLATFORM_SOURCES)) src/port/vita/render_queue.c
+PC_PORT_META_DIR := assets/psp/$(VERSION)
+PC_PORT_ASSET_SEGMENT_SOURCE := $(PC_PORT_BUILD_DIR)/oot_psp_asset_segments_arm.S
+PC_PORT_GENERATED_TABLE_SOURCES := $(addprefix $(PC_PORT_BUILD_DIR)/,oot_psp_asset_segments.c oot_psp_asset_tables.c oot_psp_audio_tables.c)
+endif
 PC_PORT_PLATFORM_OBJECTS := $(patsubst %.c,$(PC_PORT_BUILD_DIR)/%.o,$(PC_PORT_PLATFORM_SOURCES)) \
 	$(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o) $(PC_PORT_GENERATED_TABLE_SOURCES:.c=.o) $(PC_PORT_ASSET_BLOB_SOURCE:.S=.o)
 
 ifeq ($(PC_PORT_TARGET),windows)
 $(PC_PORT_PLATFORM_OBJECTS): PC_PORT_CFLAGS += -I$(PC_PORT_ZLIB_DIR)/include
 $(PC_PORT_BUILD_DIR)/src/code/z_jpeg.o: PC_PORT_CFLAGS += -I$(PC_PORT_JPEG_DIR)/include
-else
+else ifeq ($(PC_PORT_TARGET),macos)
 $(PC_PORT_BUILD_DIR)/src/code/z_jpeg.o: PC_PORT_CFLAGS += $(shell pkg-config --cflags libjpeg)
 endif
 
+ifeq ($(PC_PORT_TARGET),vita)
+$(PC_PORT_GENERATED_TABLE_SOURCES): $(PC_PORT_BUILD_DIR)/%.c: $(PSP_PORT_BUILD_DIR)/%.c
+	@mkdir -p $(@D)
+	cp $< $@
+else
 $(PC_PORT_SETUP_STAMP): $(PC_PORT_META_DIR)/generated.zip tools/pc_port_assets.py
 	@mkdir -p $(dir $@)
 	$(PYTHON) tools/pc_port_assets.py restore $< $(PC_PORT_BUILD_DIR) $(if $(filter macos,$(PC_PORT_TARGET)),--macho)
@@ -2071,6 +2094,7 @@ $(PC_PORT_SETUP_STAMP): $(PC_PORT_META_DIR)/generated.zip tools/pc_port_assets.p
 $(PC_PORT_ASSET_SEGMENT_SOURCE) $(PC_PORT_GENERATED_TABLE_SOURCES): $(PC_PORT_SETUP_STAMP)
 	@test -f $@
 
+endif
 $(PC_PORT_GENERATED_TABLE_SOURCES:.c=.o): $(PC_PORT_BUILD_DIR)/%.o: $(PC_PORT_BUILD_DIR)/%.c
 	$(PC_PORT_CC) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $(PC_PORT_CFLAGS) -o $@ $<
 
@@ -2091,8 +2115,15 @@ else
 PC_PORT_RODATA := .section .rdata,"dr"
 endif
 
-$(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o): $(PC_PORT_ASSET_SEGMENT_SOURCE)
-	$(PC_PORT_CC) -c -x assembler $< -o $@
+ifeq ($(PC_PORT_TARGET),vita)
+$(PC_PORT_ASSET_SEGMENT_SOURCE): $(PSP_PORT_ASSET_SEGMENT_SOURCE)
+	@mkdir -p $(@D)
+	cp $< $@
+$(PC_PORT_ASSET_BLOB_SOURCE): $(PC_PORT_META_DIR)/asset_transform.z
+	@mkdir -p $(@D)
+	printf '%s\n' '.section .rodata' '.global gOotPcAssetTransform, gOotPcAssetTransformEnd' \
+		'gOotPcAssetTransform:' '.incbin "$<"' 'gOotPcAssetTransformEnd:' > $@
+else
 
 $(PC_PORT_ASSET_BLOB_SOURCE): $(PC_PORT_META_DIR)/asset_transform.z $(PC_PORT_META_DIR)/asset_widen.z
 	@mkdir -p $(dir $@)
@@ -2111,6 +2142,10 @@ $(PC_PORT_ASSET_BLOB_SOURCE): $(PC_PORT_META_DIR)/asset_transform.z $(PC_PORT_ME
 		'.globl $(PC_PORT_SYMBOL)gOotPcAssetWidenEnd' \
 		'$(PC_PORT_SYMBOL)gOotPcAssetWidenEnd:' > $@
 
+endif
+$(PC_PORT_ASSET_SEGMENT_SOURCE:.S=.o): $(PC_PORT_ASSET_SEGMENT_SOURCE)
+	$(PC_PORT_CC) -c -x assembler $< -o $@
+
 $(PC_PORT_ASSET_BLOB_SOURCE:.S=.o): $(PC_PORT_ASSET_BLOB_SOURCE)
 	$(PC_PORT_CC) -c -x assembler $< -o $@
 
@@ -2124,6 +2159,14 @@ PC_PORT_LIBS = $(shell pkg-config --libs sdl2 libjpeg) -lz -framework OpenGL -fr
 PC_PORT_ARCHIVE = libtool -static -o $@ -filelist $@.list
 PC_PORT_LINK_SHARED = $(PC_PORT_LIBRARY)
 else
+ifeq ($(PC_PORT_TARGET),vita)
+PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-vita.elf
+PC_PORT_AR ?= arm-vita-eabi-ar
+PC_PORT_LDFLAGS := -Wl,--gc-sections,-q
+PC_PORT_LIBS := -lvitaGL -lvitashark -lSceShaccCgExt -lSceShaccCg_stub -lkubridge_stub -ltaihen_stub \
+	-lmathneon -lSceKernelDmacMgr_stub -lSDL2_gfx -ljpeg -lz \
+	$(shell arm-vita-eabi-pkg-config --libs sdl2)
+else
 # SDL2 and zlib are linked statically: oot-pc.exe needs no DLLs. Data files
 # (the ROM and the asset image built from it) live in data/ next to the exe.
 PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-pc.exe
@@ -2134,6 +2177,7 @@ PC_PORT_LIBS := -lSDL2 -ljpeg -lz -lm -lsetupapi -lcfgmgr32 -lwinmm -limm32 -lve
 
 # As on the PSP, shared code links from an archive so that only referenced
 # objects are pulled in (e.g. one of z_lmap_mark_data{,_mq}.o).
+endif
 PC_PORT_AR ?= x86_64-w64-mingw32-ar
 PC_PORT_ARCHIVE = $(PC_PORT_AR) rcs $@ @$@.rsp
 PC_PORT_LINK_SHARED = -Wl,--start-group $(PC_PORT_LIBRARY) -Wl,--end-group
@@ -2152,6 +2196,25 @@ $(PC_PORT_EXE): $(PC_PORT_PLATFORM_OBJECTS) $(PC_PORT_LIBRARY)
 	$(file >$@.rsp,$(PC_PORT_PLATFORM_OBJECTS))
 	$(PC_PORT_CC) -o $@ @$@.rsp $(PC_PORT_LINK_SHARED) \
 		$(PC_PORT_LDFLAGS) $(PC_PORT_LIBS)
+
+ifeq ($(PC_PORT_TARGET),vita)
+$(PC_PORT_BUILD_DIR)/oot-vita.velf: $(PC_PORT_EXE)
+	vita-elf-create -s $< $@
+
+$(PC_PORT_BUILD_DIR)/eboot.bin: $(PC_PORT_BUILD_DIR)/oot-vita.velf
+	vita-make-fself -c $< $@
+
+$(PC_PORT_BUILD_DIR)/param.sfo: Makefile
+	@mkdir -p $(@D)
+	vita-mksfoex -s TITLE_ID=OOTV00001 "Ocarina of Time" $@
+
+$(PC_PORT_BUILD_DIR)/oot-vita.vpk: $(PC_PORT_BUILD_DIR)/eboot.bin $(PC_PORT_BUILD_DIR)/param.sfo
+	vita-pack-vpk -s $(PC_PORT_BUILD_DIR)/param.sfo -b $< $@
+
+.PHONY: vita-port
+vita-port: $(PC_PORT_BUILD_DIR)/oot-vita.vpk
+	@echo "Built $<"
+endif
 
 pc-port: $(PC_PORT_EXE)
 	@echo "Built $(PC_PORT_EXE)"

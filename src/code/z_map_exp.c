@@ -107,8 +107,8 @@ void Map_SetFloorPalettesData(PlayState* play, s16 floor) {
     }
 }
 
-#if PLATFORM_PC
-/* The packed PC segment aligns each minimap to 16 bytes. ROM offsets
+#if PLATFORM_PC && !defined(TARGET_VITA)
+/* The packed desktop segment aligns each minimap to 16 bytes. ROM offsets
  * only include 8-byte alignment, so their error grows across the table. */
 static uintptr_t Map_PcOverworldTexOffset(s16 index) {
     uintptr_t offset = 0;
@@ -169,7 +169,7 @@ void Map_InitData(PlayState* play, s16 room) {
             PRINTF("ＫＫＫ＝%d\n", extendedMapIndex);
             PRINTF_RST();
             sEntranceIconMapIndex = extendedMapIndex;
-#if PLATFORM_PC
+#if PLATFORM_PC && !defined(TARGET_VITA)
             minimapOffset = Map_PcOverworldTexOffset(extendedMapIndex);
 #else
             minimapOffset = gMapData->owMinimapTexOffset[extendedMapIndex];

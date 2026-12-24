@@ -280,7 +280,7 @@ int OotPcAssetBuilder_Convert(OotPcSegmentSourceFn source, void* ctx, uint8_t* p
                               const uint8_t* stage1, size_t stage1Size, const uint8_t* stage2, size_t stage2Size,
                               OotPcAssetProgressFn progress) {
     Cursor c1 = { stage1, stage1 + stage1Size };
-    Cursor c2 = { stage2, stage2 + stage2Size };
+    Cursor c2 = { stage2, stage2 ? stage2 + stage2Size : NULL };
     const uint8_t* permutations;
     uint32_t stage1Count;
     uint32_t stage2Count;
@@ -289,13 +289,14 @@ int OotPcAssetBuilder_Convert(OotPcSegmentSourceFn source, void* ctx, uint8_t* p
     size_t i;
     char status[96];
 
-    if (stage1Size < 12 || memcmp(stage1, "OPZ4", 4) != 0 || stage2Size < 8 || memcmp(stage2, "OPW1", 4) != 0) {
+    if (stage1Size < 12 || memcmp(stage1, "OPZ4", 4) != 0 ||
+        (stage2 && (stage2Size < 8 || memcmp(stage2, "OPW1", 4) != 0))) {
         Report(progress, 0, "Conversion data is missing", 1);
         return 0;
     }
     stage1Count = ReadLe32(stage1 + 4);
     permutationCount = ReadLe32(stage1 + 8);
-    stage2Count = ReadLe32(stage2 + 4);
+    stage2Count = stage2 ? ReadLe32(stage2 + 4) : stage1Count;
     if (permutationCount != OPZ4_ZERO_SELECTOR || stage1Count != stage2Count ||
         stage1Size < 12 + (size_t)permutationCount * 8 || packedSize < OotPc_PackedSize()) {
         Report(progress, 0, "Conversion data is incompatible", 1);
@@ -303,7 +304,7 @@ int OotPcAssetBuilder_Convert(OotPcSegmentSourceFn source, void* ctx, uint8_t* p
     }
     permutations = stage1 + 12;
     c1.data = permutations + permutationCount * 8;
-    c2.data = stage2 + 8;
+    c2.data = stage2 ? stage2 + 8 : NULL;
 
     for (i = 0; i < gOotPcExternalAssetCount; i++) {
         const OotPcExternalAsset* asset = &gOotPcExternalAssets[i];
@@ -327,6 +328,13 @@ int OotPcAssetBuilder_Convert(OotPcSegmentSourceFn source, void* ctx, uint8_t* p
             if (ok) {
                 memcpy(packed + asset->fileOffset, rom, size32);
             }
+        } else if (!stage2) {
+            /* Vita uses the native 32-bit layout directly. */
+            ok = size32 == size64 && ApplyStage1(&c1, permutations, permutationCount, i, rom, size32);
+            if (ok) {
+                memcpy(packed + asset->fileOffset, rom, size32);
+            }
+            nativeSeen++;
         } else {
             uint8_t* d32 = malloc(size32);
 
@@ -520,8 +528,13 @@ int OotPcAssetBuilder_BuildFromRom(const char* romPath, const char* outputPath, 
     }
 
     if (!OotPcAssetBuilder_Convert(RomSegment, src, packed, packedSize, gOotPcAssetTransform,
-                                   (size_t)(gOotPcAssetTransformEnd - gOotPcAssetTransform), gOotPcAssetWiden,
-                                   (size_t)(gOotPcAssetWidenEnd - gOotPcAssetWiden), progress)) {
+                                   (size_t)(gOotPcAssetTransformEnd - gOotPcAssetTransform),
+#ifdef TARGET_VITA
+                                   NULL, 0,
+#else
+                                   gOotPcAssetWiden, (size_t)(gOotPcAssetWidenEnd - gOotPcAssetWiden),
+#endif
+                                   progress)) {
         goto cleanup;
     }
 

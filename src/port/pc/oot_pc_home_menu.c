@@ -36,6 +36,14 @@
 #define SCREEN_VIDEO_SETTINGS 2
 #define SCREEN_ABOUT 3
 
+#ifdef TARGET_VITA
+#define VIDEO_ROW_ASPECT 0
+#define VIDEO_ROW_FPS 1
+#define VIDEO_ROW_SAVE 2
+#define VIDEO_ROW_RESET 3
+#define VIDEO_ROW_BACK 4
+#define VIDEO_ROW_COUNT 5
+#else
 #define VIDEO_ROW_DISPLAY 0
 #define VIDEO_ROW_WINDOW_SIZE 1
 #define VIDEO_ROW_ASPECT 2
@@ -45,6 +53,7 @@
 #define VIDEO_ROW_RESET 6
 #define VIDEO_ROW_BACK 7
 #define VIDEO_ROW_COUNT 8
+#endif
 
 #define CONTROL_VISIBLE_ROWS 8
 #define ABOUT_VISIBLE_LINES 6
@@ -330,6 +339,7 @@ static void Menu_RenderVideoSettings(const Color_RGB8* tunicColor) {
             color = COLOR_SELECTED_TEXT;
         }
         switch (row) {
+#ifndef TARGET_VITA
             case VIDEO_ROW_DISPLAY:
                 snprintf(line, sizeof(line), "Display Mode: %s",
                          OotPcVideo_IsFullscreen() ? "Fullscreen" : "Windowed");
@@ -338,15 +348,18 @@ static void Menu_RenderVideoSettings(const Color_RGB8* tunicColor) {
                 OotPcVideo_GetWindowSizeText(size, sizeof(size));
                 snprintf(line, sizeof(line), "Window Size: %s", size);
                 break;
+#endif
             case VIDEO_ROW_ASPECT:
                 snprintf(line, sizeof(line), "Aspect Ratio: %s", OotPcVideo_GetAspectName());
                 break;
             case VIDEO_ROW_FPS:
                 snprintf(line, sizeof(line), "Frame Rate: %d FPS", OotPspVideo_GetFrameRate());
                 break;
+#ifndef TARGET_VITA
             case VIDEO_ROW_VSYNC:
                 snprintf(line, sizeof(line), "VSync: %s", OotPcVideo_IsVSyncEnabled() ? "On" : "Off");
                 break;
+#endif
             case VIDEO_ROW_SAVE:
                 snprintf(line, sizeof(line), "Save video.ini");
                 break;
@@ -423,7 +436,11 @@ static void Menu_Render(const Color_RGB8* tunicColor) {
     if (window == NULL) {
         return;
     }
+#ifdef TARGET_VITA
+    SDL_GetWindowSize(window, &sWindowWidth, &sWindowHeight);
+#else
     SDL_GL_GetDrawableSize(window, &sWindowWidth, &sWindowHeight);
+#endif
     scaleX = sWindowWidth / MENU_WIDTH;
     scaleY = sWindowHeight / MENU_HEIGHT;
     sScale = (scaleX < scaleY) ? scaleX : scaleY;
@@ -542,6 +559,7 @@ static void Menu_HandleControllerMapping(u32 pressed) {
 }
 
 static void Menu_AdjustVideoRow(int direction) {
+#ifndef TARGET_VITA
     if (sVideoSelectedIndex == VIDEO_ROW_DISPLAY) {
         OotPcVideo_SetFullscreen(!OotPcVideo_IsFullscreen());
     } else if (sVideoSelectedIndex == VIDEO_ROW_WINDOW_SIZE) {
@@ -549,12 +567,14 @@ static void Menu_AdjustVideoRow(int direction) {
             Menu_SetStatus("Window size applies in windowed mode");
         }
         OotPcVideo_CycleWindowSize(direction);
-    } else if (sVideoSelectedIndex == VIDEO_ROW_ASPECT) {
+    } else if (sVideoSelectedIndex == VIDEO_ROW_VSYNC) {
+        OotPcVideo_SetVSyncEnabled(!OotPcVideo_IsVSyncEnabled());
+    }
+#endif
+    if (sVideoSelectedIndex == VIDEO_ROW_ASPECT) {
         OotPcVideo_CycleAspect(direction);
     } else if (sVideoSelectedIndex == VIDEO_ROW_FPS) {
         OotPcVideo_SetFrameRate(OotPspVideo_GetFrameRate() == 20 ? 60 : 20);
-    } else if (sVideoSelectedIndex == VIDEO_ROW_VSYNC) {
-        OotPcVideo_SetVSyncEnabled(!OotPcVideo_IsVSyncEnabled());
     }
 }
 
@@ -570,7 +590,7 @@ static void Menu_HandleVideoSettings(u32 pressed) {
     } else if (pressed & OOT_PC_MENU_RIGHT) {
         Menu_AdjustVideoRow(1);
     } else if (pressed & OOT_PC_MENU_CONFIRM) {
-        if (sVideoSelectedIndex <= VIDEO_ROW_VSYNC) {
+        if (sVideoSelectedIndex < VIDEO_ROW_SAVE) {
             Menu_AdjustVideoRow(1);
         } else if (sVideoSelectedIndex == VIDEO_ROW_SAVE) {
             Menu_SetStatus(OotPcVideo_Save() == 0 ? "Saved video.ini" : "Save failed");

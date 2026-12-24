@@ -17,6 +17,9 @@
 #include "oot_psp_audio_backend.h"
 #include "oot_psp_mixer.h"
 #include "oot_pc_platform.h"
+#ifdef TARGET_VITA
+#include "port/vita/thread_affinity.h"
+#endif
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -47,6 +50,10 @@ static SDL_atomic_t sReadPos;
 static SDL_atomic_t sWritePos;
 static SDL_atomic_t sRunning;
 static SDL_Thread* sProducerThread;
+#ifdef TARGET_VITA
+static SDL_sem* sRefill;
+static bool sOutputNeedsAffinity;
+#endif
 static SDL_mutex* sUpdateLock;
 static SDL_AudioDeviceID sDevice;
 static u32 sFrequency = OOT_PC_AUDIO_DEFAULT_FREQUENCY;
@@ -113,7 +120,19 @@ static u32 OotPcAudio_Read(s16* out, u32 frames) {
 }
 
 static void SDLCALL OotPcAudio_Callback(UNUSED void* userdata, Uint8* stream, int len) {
+#ifdef TARGET_VITA
+    if (sOutputNeedsAffinity) {
+        OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_2);
+        sOutputNeedsAffinity = false;
+    }
+#endif
     OotPcAudio_Read((s16*)stream, (u32)len / OOT_PC_AUDIO_FRAME_BYTES);
+#ifdef TARGET_VITA
+    /* Never wait on the mixer from the device thread. */
+    if (sRefill && OotPcAudio_BufferedFrames() < OOT_PC_AUDIO_TARGET_FRAMES) {
+        SDL_SemPost(sRefill);
+    }
+#endif
 }
 
 /* Runs one audio update if the ring has room for the largest buffer the
@@ -146,10 +165,20 @@ static void OotPcAudio_FillTo(u32 targetFrames, u32 maxUpdates) {
 
 static int OotPcAudio_ProducerThread(UNUSED void* arg) {
     SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+#ifdef TARGET_VITA
+    OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_1);
+#endif
     while (SDL_AtomicGet(&sRunning)) {
         if (OotPcAudio_BufferedFrames() < OOT_PC_AUDIO_TARGET_FRAMES) {
             OotPcAudio_FillTo(OOT_PC_AUDIO_TARGET_FRAMES, 4);
         } else {
+#ifdef TARGET_VITA
+            /* A callback consumes roughly 16 ms. The timeout also covers
+             * device changes and a missed signal without polling every ms. */
+            if (sRefill && SDL_SemWaitTimeout(sRefill, 20) >= 0) {
+                continue;
+            }
+#endif
             SDL_Delay(1);
         }
     }
@@ -181,6 +210,10 @@ static int OotPcAudio_OpenDevice(u32 frequency) {
         fprintf(stderr, "oot-pc audio: SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
         return false;
     }
+#ifdef TARGET_VITA
+    /* SDL may create a new output thread on a sample rate change. */
+    sOutputNeedsAffinity = true;
+#endif
     SDL_PauseAudioDevice(sDevice, 0);
     return true;
 }
@@ -318,11 +351,18 @@ void OotPcAudio_Init(void) {
         return;
     }
     OotPcAudio_FillTo(OOT_PC_AUDIO_TARGET_FRAMES, 8);
+#ifdef TARGET_VITA
+    sRefill = SDL_CreateSemaphore(0);
+#endif
     if (!OotPcAudio_OpenDevice(sFrequency)) {
         return;
     }
     SDL_AtomicSet(&sRunning, 1);
     sProducerThread = SDL_CreateThread(OotPcAudio_ProducerThread, "oot-audio", NULL);
+    if (!sProducerThread) {
+        SDL_AtomicSet(&sRunning, 0);
+        OotPcAudio_CloseDevice();
+    }
 }
 
 /* Called once per presented frame. Only the --dump-audio capture uses it:
@@ -353,10 +393,21 @@ void OotPcAudio_OnPresent(uint32_t updateRate) {
 void OotPcAudio_Shutdown(void) {
     if (sProducerThread != NULL) {
         SDL_AtomicSet(&sRunning, 0);
+#ifdef TARGET_VITA
+        if (sRefill) {
+            SDL_SemPost(sRefill);
+        }
+#endif
         SDL_WaitThread(sProducerThread, NULL);
         sProducerThread = NULL;
     }
     OotPcAudio_CloseDevice();
+#ifdef TARGET_VITA
+    if (sRefill) {
+        SDL_DestroySemaphore(sRefill);
+        sRefill = NULL;
+    }
+#endif
     if (sDumpFile != NULL) {
         OotPcAudio_WriteWavHeader(sDumpFile, sDumpFrames);
         fclose(sDumpFile);
