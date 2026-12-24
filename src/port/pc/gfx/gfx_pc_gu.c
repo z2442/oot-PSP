@@ -109,6 +109,11 @@ typedef struct PcGuProgram {
     GLint uTexEnabled, uTex, uTfx, uTcc, uEnvColor;
 #ifdef TARGET_VITA
     GLint uAlphaCutoff;
+    /* Uniform values persist on the linked program across shader switches. */
+    bool valid, through, textured, lighting;
+    int width, height, tcc, tfx, cutoff;
+    unsigned int envColor;
+    float model[16], projection[16], viewport[4], texTransform[4], offset[2], z[2];
 #else
     GLint uAlphaTest, uAlphaFunc, uAlphaRef, uAlphaMask;
 #endif
@@ -406,6 +411,8 @@ bool PcGu_Init(void) {
     if (!PcGu_CreateProgram(&sModulate, sModulateShader)) {
         sModulate.id = 0;
     }
+    sActive = &sGeneral;
+    sGeneral.valid = sModulate.valid = false;
     glUseProgram(sGeneral.id);
 #endif
     sScratch = malloc(sizeof(PcGuVertex) * PC_GU_SCRATCH_VERTICES);
@@ -1133,12 +1140,79 @@ static void PcGu_ApplyLighting(const PcGuState* s) {
     }
 }
 
+#ifdef TARGET_VITA
+static inline bool PcGu_UniformChanged(bool valid, float* cached, const float* values, size_t bytes) {
+    if (valid && memcmp(cached, values, bytes) == 0) {
+        return false;
+    }
+    memcpy(cached, values, bytes);
+    return true;
+}
+
+static void PcGu_ApplyVitaUniforms(PcGuProgram* p, const PcGuState* s) {
+    const bool valid = p->valid;
+    const float viewport[] = { s->viewportScale[0], s->viewportScale[1], s->viewportCenter[0], s->viewportCenter[1] };
+    const float texture[] = { s->texScale[0], s->texScale[1], s->texOffset[0], s->texOffset[1] };
+    const float z[] = { s->zScale, s->zCenter };
+
+    /* Keep the GE column order explicit across the GLSL/Cg boundary. */
+    if (PcGu_UniformChanged(valid, p->model, s->model, sizeof(p->model))) {
+        glUniform4fv(p->uModel, 4, p->model);
+    }
+    if (PcGu_UniformChanged(valid, p->projection, s->projection, sizeof(p->projection))) {
+        glUniform4fv(p->uProj, 4, p->projection);
+    }
+    if (PcGu_UniformChanged(valid, p->z, z, sizeof(z))) {
+        glUniform2f(p->uZ, z[0] / 65535.0f, z[1] / 65535.0f);
+    }
+    if (PcGu_UniformChanged(valid, p->viewport, viewport, sizeof(viewport))) {
+        glUniform4f(p->uViewport, viewport[0], viewport[1], viewport[2], viewport[3]);
+    }
+    if (PcGu_UniformChanged(valid, p->offset, s->offset, sizeof(p->offset))) {
+        glUniform2f(p->uOffset, p->offset[0], p->offset[1]);
+    }
+    if (!valid || p->width != sTargetWidth || p->height != sTargetHeight) {
+        p->width = sTargetWidth;
+        p->height = sTargetHeight;
+        glUniform2f(p->uTarget, (float)p->width, (float)p->height);
+    }
+    if (PcGu_UniformChanged(valid, p->texTransform, texture, sizeof(texture))) {
+        glUniform4f(p->uTexTransform, texture[0], texture[1], texture[2], texture[3]);
+    }
+    if (!valid || p->lighting != s->enabled[GU_LIGHTING]) {
+        p->lighting = s->enabled[GU_LIGHTING];
+        glUniform1i(p->uLighting, p->lighting);
+    }
+    if (!valid || p->tcc != s->texComponents) {
+        p->tcc = s->texComponents;
+        glUniform1i(p->uTcc, p->tcc);
+    }
+    if (p == &sGeneral) {
+        int cutoff = s->enabled[GU_ALPHA_TEST] ? s->alphaRef : -1;
+        if (!valid || p->cutoff != cutoff) {
+            p->cutoff = cutoff;
+            glUniform1f(p->uAlphaCutoff, cutoff < 0 ? -1.0f : (cutoff + 0.5f) / 255.0f);
+        }
+        if (!valid || p->tfx != s->texFunc) {
+            p->tfx = s->texFunc;
+            glUniform1i(p->uTfx, p->tfx);
+        }
+        if (!valid || p->envColor != s->texEnvColor) {
+            float color[4];
+            p->envColor = s->texEnvColor;
+            PcGu_ColorToFloats(p->envColor, color);
+            glUniform4fv(p->uEnvColor, 1, color);
+        }
+    }
+    p->valid = true;
+}
+#endif
+
 static void PcGu_ApplyUniforms(const PcGuState* s, bool through, bool uniformsDirty, bool lightingDirty) {
     /* The GL thread retains pending light changes across unlit draws. */
     static bool pendingLights = true;
     pendingLights |= lightingDirty;
     const bool textured = s->enabled[GU_TEXTURE_2D] && s->texture != 0;
-    float color[4];
 
 #ifdef TARGET_VITA
     bool simple = !s->enabled[GU_ALPHA_TEST] && (!textured || s->texFunc == GU_TFX_MODULATE);
@@ -1148,55 +1222,47 @@ static void PcGu_ApplyUniforms(const PcGuState* s, bool through, bool uniformsDi
         glUseProgram(next->id);
         uniformsDirty = pendingLights = true;
     }
-#endif
+    if (!sActive->valid || sActive->through != through) {
+        sActive->through = through;
+        glUniform1i(sActive->uThrough, through);
+    }
+    if (!sActive->valid || sActive->textured != textured) {
+        sActive->textured = textured;
+        glUniform1i(sActive->uTexEnabled, textured);
+    }
+    if (uniformsDirty || !sActive->valid) {
+        PcGu_ApplyVitaUniforms(sActive, s);
+    }
+#else
+    float color[4];
     glUniform1i(sActive->uThrough, through ? 1 : 0);
     glUniform1i(sActive->uTexEnabled, textured ? 1 : 0);
-#ifndef TARGET_VITA
     glUniform1i(sActive->uAlphaTest, s->enabled[GU_ALPHA_TEST] ? 1 : 0);
-#endif
     if (!uniformsDirty) {
         return;
     }
-
-#ifdef TARGET_VITA
-    /* Keep the GE column order explicit across the GLSL/Cg boundary. */
-    glUniform4fv(sActive->uModel, 4, s->model);
-    glUniform4fv(sActive->uProj, 4, s->projection);
-    glUniform2f(sActive->uZ, s->zScale / 65535.0f, s->zCenter / 65535.0f);
-#else
     glUniformMatrix4fv(sActive->uModel, 1, GL_FALSE, s->model);
     glUniformMatrix4fv(sActive->uView, 1, GL_FALSE, s->view);
     glUniformMatrix4fv(sActive->uProj, 1, GL_FALSE, s->projection);
     glUniform2f(sActive->uZ, s->zScale, s->zCenter);
-#endif
     glUniform4f(sActive->uViewport, s->viewportScale[0], s->viewportScale[1], s->viewportCenter[0], s->viewportCenter[1]);
     glUniform2f(sActive->uOffset, s->offset[0], s->offset[1]);
     glUniform2f(sActive->uTarget, (float)sTargetWidth, (float)sTargetHeight);
     glUniform4f(sActive->uTexTransform, s->texScale[0], s->texScale[1], s->texOffset[0], s->texOffset[1]);
 
     glUniform1i(sActive->uLighting, s->enabled[GU_LIGHTING] ? 1 : 0);
-    if (s->enabled[GU_LIGHTING] && pendingLights) {
-        PcGu_ApplyLighting(s);
-        pendingLights = false;
-    }
     glUniform1i(sActive->uTcc, s->texComponents);
-#ifdef TARGET_VITA
-    if (sActive == &sModulate) {
-        return;
-    }
-#endif
     glUniform1i(sActive->uTfx, s->texFunc);
     PcGu_ColorToFloats(s->texEnvColor, color);
     glUniform4fv(sActive->uEnvColor, 1, color);
-#ifdef TARGET_VITA
-    /* The backend only uses GU_GREATER with a full byte mask. Compare
-     * directly at the boundary between adjacent rounded alpha values. */
-    glUniform1f(sActive->uAlphaCutoff, s->enabled[GU_ALPHA_TEST] ? (s->alphaRef + 0.5f) / 255.0f : -1.0f);
-#else
     glUniform1i(sActive->uAlphaFunc, s->alphaFunc);
     glUniform1i(sActive->uAlphaRef, s->alphaRef);
     glUniform1i(sActive->uAlphaMask, s->alphaMask);
 #endif
+    if (s->enabled[GU_LIGHTING] && pendingLights) {
+        PcGu_ApplyLighting(s);
+        pendingLights = false;
+    }
 }
 
 static size_t PcGu_Align(size_t value, size_t alignment) {
@@ -1400,6 +1466,43 @@ static void PcGu_RunDraw(void* data) {
     const PcGuDrawJob* job = data;
     PcGu_Draw(&job->state, job->vertices, job->count, job->through, job->uniformsDirty, job->lightingDirty);
 }
+
+static void PcGu_SetDrawState(PcGuDrawJob* job, size_t count, bool through) {
+    job->state = sState;
+    job->count = count;
+    job->through = through;
+    job->uniformsDirty = sUniformsDirty;
+    job->lightingDirty = sLightingDirty;
+    sUniformsDirty = sLightingDirty = false;
+}
+
+/* The queue owns the vertices until the GL thread has consumed this job. */
+static PcGuVertex* PcGu_ReserveDraw(size_t count, bool through) {
+    PcGuDrawJob* job = OotVitaRender_Reserve(PcGu_RunDraw, sizeof(*job) + count * sizeof(PcGuVertex));
+    if (!job) {
+        return NULL;
+    }
+    PcGu_SetDrawState(job, count, through);
+    PcGuVertex* vertices = (PcGuVertex*)(job + 1);
+    job->vertices = vertices;
+    return vertices;
+}
+
+static void PcGu_ExpandFog(PcGuVertex* dst, const uint8_t* src, size_t count, bool textured) {
+    /* Fast3D fog is [optional UV, RGBA, XYZ]. No normals or integer scaling. */
+    for (size_t i = 0; i < count; i++, dst++) {
+        if (textured) {
+            memcpy(dst, src, 8);
+            src += 8;
+        } else {
+            dst->u = dst->v = 0.0f;
+        }
+        memcpy(dst->color, src, 4);
+        dst->nx = dst->ny = dst->nz = 0.0f;
+        memcpy(&dst->x, src + 4, 12);
+        src += 16;
+    }
+}
 #endif
 
 static void PcGu_Submit(const PcGuVertex* vertices, size_t count, bool through) {
@@ -1407,28 +1510,19 @@ static void PcGu_Submit(const PcGuVertex* vertices, size_t count, bool through) 
         return;
     }
 #ifdef TARGET_VITA
-    /* Fast3D reuses both the state and vertex scratch space immediately. */
-    size_t bytes = count * sizeof(*vertices);
-    PcGuDrawJob local;
-    PcGuDrawJob* job = OotVitaRender_Reserve(PcGu_RunDraw, sizeof(*job) + bytes);
-    if (!job) {
-        job = &local;
-    }
-    job->state = sState;
-    job->count = count;
-    job->through = through;
-    job->uniformsDirty = sUniformsDirty;
-    job->lightingDirty = sLightingDirty;
-    if (job == &local) {
-        job->vertices = vertices;
-        OotVitaRender_Call(PcGu_RunDraw, job);
+    PcGuVertex* dst = PcGu_ReserveDraw(count, through);
+    if (dst) {
+        memcpy(dst, vertices, count * sizeof(*vertices));
     } else {
-        job->vertices = memcpy(job + 1, vertices, bytes);
+        PcGuDrawJob local;
+        PcGu_SetDrawState(&local, count, through);
+        local.vertices = vertices;
+        OotVitaRender_Call(PcGu_RunDraw, &local);
     }
 #else
     PcGu_Draw(&sState, vertices, count, through, sUniformsDirty, sLightingDirty);
-#endif
     sUniformsDirty = sLightingDirty = false;
+#endif
 }
 
 void sceGuDrawArray(int prim, int vtype, int count, const void* indices, const void* vertices) {
@@ -1446,6 +1540,18 @@ void sceGuDrawArray(int prim, int vtype, int count, const void* indices, const v
         PcGu_Submit(vertices, count, false);
         return;
     }
+#ifdef TARGET_VITA
+    const int fogFormat = GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+    if (prim == GU_TRIANGLES && count <= PC_GU_VBO_VERTICES && count % 3 == 0 &&
+        (vtype == fogFormat || vtype == (fogFormat | GU_TEXTURE_32BITF))) {
+        PcGuVertex* dst = PcGu_ReserveDraw(count, false);
+        PcGu_ExpandFog(dst ? dst : sScratch, base, count, vtype != fogFormat);
+        if (!dst) {
+            PcGu_Submit(sScratch, count, false);
+        }
+        return;
+    }
+#endif
     PcGu_ComputeLayout(vtype, &layout);
 
 #define PC_GU_INDEX(i)                                                                     \
