@@ -224,3 +224,8 @@ void TransitionCircle_SetUnkColor(void* thisx, u32 color) {
 
     this->unkColor.rgba = color;
 }
+
+#ifdef TARGET_PC
+#define PATCH_Circle
+#include "oot_pc_patches.inc"
+#endif

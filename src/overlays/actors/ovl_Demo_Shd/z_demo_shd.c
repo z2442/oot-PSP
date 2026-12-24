@@ -125,3 +125,8 @@ void DemoShd_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_demo_shd.c", 762);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Demo_Shd
+#include "oot_pc_patches.inc"
+#endif

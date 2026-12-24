@@ -229,3 +229,8 @@ static Gfx sShockDL[15] = {
 static u64 sShockTex[TEX_LEN(u64, sShockTex_WIDTH, sShockTex_HEIGHT, 8)] = {
 #include "assets/overlays/ovl_Effect_Ss_Fhg_Flash/sShockTex.i8.inc.c"
 };
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Effect_Ss_Fhg_Flash
+#include "oot_pc_patches.inc"
+#endif

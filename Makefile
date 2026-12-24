@@ -2012,6 +2012,13 @@ $(PC_PORT_BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(PC_PORT_CC) -MMD -MP -MF $(@:.o=.d) -MT $@ -c $(PC_PORT_CFLAGS) -o $@ $<
 
+PC_PORT_PATCHES := $(PC_PORT_BUILD_DIR)/oot_pc_patches.inc
+$(PC_PORT_PATCHES): $(PSP_PORT_ASSET_SNAPSHOT) $(PSP_PORT_RUNTIME_PATCH_MANIFEST) tools/pc_port_runtime_patches.py
+	@mkdir -p $(@D)
+	$(PYTHON) tools/pc_port_runtime_patches.py $(filter-out %.py,$^) $@
+
+$(PC_PORT_SHARED_OBJECTS) $(PC_PORT_BUILD_DIR)/src/port/pc/oot_pc_effects.o: PC_PORT_CFLAGS += -iquote $(PC_PORT_BUILD_DIR)
+$(PC_PORT_SHARED_OBJECTS) $(PC_PORT_BUILD_DIR)/src/port/pc/oot_pc_effects.o: | $(PC_PORT_PATCHES)
 $(PC_PORT_SHARED_OBJECTS): $(PSP_PORT_RUNTIME_GENERATED_ASSET_STAMP)
 
 # Asset reference objects (maintainer only; needs extracted/). Each asset symbol

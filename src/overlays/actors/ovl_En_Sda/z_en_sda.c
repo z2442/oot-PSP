@@ -400,3 +400,8 @@ void func_80AF9C70(u8* shadowTexture, Player* player, PlayState* play) {
     PRINTF("SDA D 2\n");
     CLOSE_DISPS(gfxCtx, "../z_en_sda.c", 882);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Sda
+#include "oot_pc_patches.inc"
+#endif

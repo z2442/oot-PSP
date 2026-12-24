@@ -144,3 +144,8 @@ s32 TransitionTriforce_IsDone(void* thisx) {
         return false;
     }
 }
+
+#ifdef TARGET_PC
+#define PATCH_Triforce
+#include "oot_pc_patches.inc"
+#endif

@@ -501,3 +501,8 @@ void EnGanonMant_Draw(Actor* thisx, PlayState* play) {
 
     EnGanonMant_DrawCloak(play, this);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Ganon_Mant
+#include "oot_pc_patches.inc"
+#endif

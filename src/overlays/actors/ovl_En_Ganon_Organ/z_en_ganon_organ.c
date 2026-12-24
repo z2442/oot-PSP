@@ -204,3 +204,8 @@ void EnGanonOrgan_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_ganon_organ.c", 230);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Ganon_Organ
+#include "oot_pc_patches.inc"
+#endif

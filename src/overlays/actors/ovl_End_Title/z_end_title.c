@@ -252,3 +252,8 @@ void EndTitle_DrawNintendoLogo(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_end_title.c", 600);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_End_Title
+#include "oot_pc_patches.inc"
+#endif

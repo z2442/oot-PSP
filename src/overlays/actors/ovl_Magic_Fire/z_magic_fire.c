@@ -291,3 +291,8 @@ void MagicFire_Draw(Actor* thisx, PlayState* play) {
         }
     }
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Magic_Fire
+#include "oot_pc_patches.inc"
+#endif

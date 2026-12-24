@@ -3634,3 +3634,8 @@ static Vtx gGanonMasterSwordVtx[] = {
 static Gfx gGanonMasterSwordDL[122] = {
 #include "assets/overlays/ovl_Boss_Ganon2/gGanonMasterSwordDL.inc.c"
 };
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Boss_Ganon2
+#include "oot_pc_patches.inc"
+#endif

@@ -187,3 +187,8 @@ void MagicWind_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(gfxCtx, "../z_magic_wind.c", 673);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Magic_Wind
+#include "oot_pc_patches.inc"
+#endif

@@ -316,3 +316,8 @@ void MagicDark_OrbDraw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_magic_dark.c", 643);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Magic_Dark
+#include "oot_pc_patches.inc"
+#endif

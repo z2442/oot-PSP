@@ -22,11 +22,6 @@
 #include "player.h"
 #include "save.h"
 
-#ifdef TARGET_PC
-#include "oot_pc_effects.h"
-static void LoadSongEffect(void);
-#endif
-
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_UPDATE_DURING_OCARINA)
 
 void OceffSpot_Init(Actor* thisx, PlayState* play);
@@ -76,9 +71,6 @@ void OceffSpot_SetupAction(OceffSpot* this, OceffSpotActionFunc actionFunc) {
 }
 
 void OceffSpot_Init(Actor* thisx, PlayState* play) {
-#ifdef TARGET_PC
-    LoadSongEffect();
-#endif
     s32 pad;
     OceffSpot* this = (OceffSpot*)thisx;
 
@@ -201,14 +193,6 @@ void OceffSpot_Draw(Actor* thisx, PlayState* play) {
 }
 
 #ifdef TARGET_PC
-static void LoadSongEffect(void) {
-    static const OotPcEffectBlock blocks[] = {
-        EFFECT_TEX(sTex),
-        EFFECT_VTX(sCylinderVtx),
-        EFFECT_DL(sCylinderMaterialDL),
-        EFFECT_DL(sCylinderModelDL),
-    };
-
-    OotPc_LoadEffect("ovl_Oceff_Spot", 32, blocks, sizeof(blocks) / sizeof(blocks[0]));
-}
+#define PATCH_ovl_Oceff_Spot
+#include "oot_pc_patches.inc"
 #endif

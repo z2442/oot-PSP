@@ -8,9 +8,6 @@
 #include "overlays/actors/ovl_En_Arrow/z_en_arrow.h"
 
 #include "gfx.h"
-#ifdef TARGET_PC
-#include "oot_pc_effects.h"
-#endif
 #include "gfx_setupdl.h"
 #include "ichain.h"
 #include "sfx.h"
@@ -78,12 +75,6 @@ void ArrowLight_SetupAction(ArrowLight* this, ArrowLightActionFunc actionFunc) {
 void ArrowLight_Init(Actor* thisx, PlayState* play) {
     ArrowLight* this = (ArrowLight*)thisx;
 
-#ifdef TARGET_PC
-    static const OotPcEffectBlock blocks[] = {
-        EFFECT_TEX(s1Tex), EFFECT_TEX(s2Tex), EFFECT_VTX(sVtx), EFFECT_DL(sMaterialDL), EFFECT_DL(sModelDL),
-    };
-    OotPc_LoadEffect("ovl_Arrow_Light", 0, blocks, sizeof(blocks) / sizeof(blocks[0]));
-#endif
     Actor_ProcessInitChain(&this->actor, sInitChain);
     this->radius = 0;
     this->unk_160 = 1.0f;
@@ -286,3 +277,8 @@ void ArrowLight_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_arrow_light.c", 664);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Arrow_Light
+#include "oot_pc_patches.inc"
+#endif

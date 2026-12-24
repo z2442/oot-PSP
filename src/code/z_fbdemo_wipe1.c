@@ -140,3 +140,8 @@ void TransitionWipe_SetUnkColor(void* thisx, u32 color) {
 
     this->unkColor.rgba = color;
 }
+
+#ifdef TARGET_PC
+#define PATCH_Wipe
+#include "oot_pc_patches.inc"
+#endif

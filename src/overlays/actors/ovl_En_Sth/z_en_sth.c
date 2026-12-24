@@ -418,3 +418,8 @@ void EnSth_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_sth.c", 2176);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Sth
+#include "oot_pc_patches.inc"
+#endif

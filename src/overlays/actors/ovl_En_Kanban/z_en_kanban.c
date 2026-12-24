@@ -938,3 +938,8 @@ void EnKanban_Draw(Actor* thisx, PlayState* play) {
     }
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_kanban.c", 1857);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Kanban
+#include "oot_pc_patches.inc"
+#endif

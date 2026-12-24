@@ -26,6 +26,7 @@ preamble = r'''
 #include <math.h>
 #include "gfx_cc.h"
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define GFX_DL_HANDLER
 ''' + constants + "\n" + tile_type + r'''
 static struct {
@@ -64,7 +65,7 @@ alpha_start = re.search(r"^static inline .*?void gfx_two_texture_blend_pass_alph
                         source, re.M).start()
 alphas = source[alpha_start:source.index("\n}", alpha_start) + 2]
 coordinates = section("static inline float gfx_texture_shift_scale(",
-                       "#if defined(TARGET_PSP)\nstatic void gfx_prepare_flame_atlas_coord_state(")
+                       "#if GFX_PSP_GE\nstatic void gfx_prepare_flame_atlas_coord_state(")
 edge_fade = section("static uint8_t gfx_arrow_shimmer_alpha(", "static inline void gfx_color_mul_env(")
 alpha_emission_start = source.index("        if (state->two_texture_blend) {",
                                     source.index("        const uint8_t surfaceAlpha = use_alpha ?"))

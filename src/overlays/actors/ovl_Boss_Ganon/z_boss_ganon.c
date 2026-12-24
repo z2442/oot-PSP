@@ -5050,3 +5050,8 @@ void BossGanon_DrawEffects(PlayState* play) {
 }
 
 #include "assets/overlays/ovl_Boss_Ganon/ovl_Boss_Ganon.c"
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Boss_Ganon
+#include "oot_pc_patches.inc"
+#endif

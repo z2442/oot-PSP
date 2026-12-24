@@ -645,3 +645,8 @@ void BgJyaCobra_Draw(Actor* thisx, PlayState* play) {
         BgJyaCobra_DrawShadow(this, play);
     }
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Bg_Jya_Cobra
+#include "oot_pc_patches.inc"
+#endif

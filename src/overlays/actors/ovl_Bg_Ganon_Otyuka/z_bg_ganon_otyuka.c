@@ -436,3 +436,8 @@ void BgGanonOtyuka_Draw(Actor* thisx, PlayState* play) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_bg_ganon_otyuka.c", 857);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Bg_Ganon_Otyuka
+#include "oot_pc_patches.inc"
+#endif

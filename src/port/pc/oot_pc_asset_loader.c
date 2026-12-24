@@ -2,6 +2,7 @@
  * 4 GiB, like all game data). Implements the shared asset port API. */
 
 #include "oot_pc_asset_loader.h"
+#include "oot_pc_effects.h"
 #include "oot_pc_platform.h"
 #include "oot_psp_asset_loader.h"
 #ifdef TARGET_VITA
@@ -118,6 +119,7 @@ int OotPc_AssetInit(const char* baseDir, OotPcAssetProgressFn progress) {
     }
 #endif
     sAssetImageSize = expected;
+    OotPc_LoadEffects();
     return 1;
 }
 

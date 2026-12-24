@@ -1030,3 +1030,8 @@ void EnClearTag_DrawEffects(PlayState* play) {
 
     CLOSE_DISPS(gfxCtx, "../z_en_clear_tag.c", 1477);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Clear_Tag
+#include "oot_pc_patches.inc"
+#endif

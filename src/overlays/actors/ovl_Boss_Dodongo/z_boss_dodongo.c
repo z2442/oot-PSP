@@ -1735,3 +1735,8 @@ void BossDodongo_DrawEffects(PlayState* play) {
 
     CLOSE_DISPS(gfxCtx, "../z_boss_dodongo.c", 5258);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Boss_Dodongo
+#include "oot_pc_patches.inc"
+#endif

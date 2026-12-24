@@ -789,3 +789,8 @@ void EnBili_Draw(Actor* thisx, PlayState* play) {
                                    NULL, this, POLY_XLU_DISP);
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_bili.c", 1552);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Bili
+#include "oot_pc_patches.inc"
+#endif

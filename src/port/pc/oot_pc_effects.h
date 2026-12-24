@@ -2,17 +2,15 @@
 #define OOT_PC_EFFECTS_H
 
 #include <stddef.h>
+#include <stdint.h>
 
-typedef struct {
-    enum { EFFECT_TEXTURE, EFFECT_VERTICES, EFFECT_DISPLAY_LIST } type;
-    void* destination;
-    size_t count;
-} OotPcEffectBlock;
-
-#define EFFECT_TEX(a) { EFFECT_TEXTURE, (a), sizeof(a) }
-#define EFFECT_VTX(a) { EFFECT_VERTICES, (a), sizeof(a) / sizeof((a)[0]) }
-#define EFFECT_DL(a) { EFFECT_DISPLAY_LIST, (a), sizeof(a) / sizeof((a)[0]) }
-
-void OotPc_LoadEffect(const char* name, size_t offset, const OotPcEffectBlock* blocks, size_t count);
+void OotPc_LoadEffects(void);
+const uint8_t* OotPc_PatchSource(const char* name, size_t required);
+void OotPc_CopyBytes(void* dst, const uint8_t* src, size_t size);
+void OotPc_CopyShorts(void* dst, const uint8_t* src, size_t size);
+void OotPc_CopyWords(void* dst, const uint8_t* src, size_t size);
+void OotPc_CopyVertices(void* dst, const uint8_t* src, size_t size);
+void OotPc_CopyCommands(void* dst, const uint8_t* src, size_t size);
+void OotPc_CopyKnots(void* dst, const uint8_t* src, size_t size);
 
 #endif

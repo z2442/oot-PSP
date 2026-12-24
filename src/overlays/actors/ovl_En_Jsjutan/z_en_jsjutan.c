@@ -507,3 +507,8 @@ void EnJsjutan_Draw(Actor* thisx, PlayState* play2) {
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_jsjutan.c", 823);
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_En_Jsjutan
+#include "oot_pc_patches.inc"
+#endif

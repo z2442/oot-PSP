@@ -3265,3 +3265,8 @@ void BossSst_DrawEffects(Actor* thisx, PlayState* play) {
         CLOSE_DISPS(play->state.gfxCtx, "../z_boss_sst.c", 7433);
     }
 }
+
+#ifdef TARGET_PC
+#define PATCH_ovl_Boss_Sst
+#include "oot_pc_patches.inc"
+#endif
