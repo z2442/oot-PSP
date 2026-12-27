@@ -67,6 +67,12 @@ ActorProfile En_Diving_Game_Profile = {
 // used to ensure there's only one instance of this actor.
 static u8 D_809EF0B0 = false;
 
+#if PLATFORM_PSP || PLATFORM_PC
+void EnDivingGame_ResetScene(void) {
+    D_809EF0B0 = false;
+}
+#endif
+
 static ColliderCylinderInit sCylinderInit = {
     {
         COL_MATERIAL_NONE,

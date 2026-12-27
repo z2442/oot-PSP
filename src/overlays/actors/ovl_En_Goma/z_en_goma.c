@@ -831,7 +831,13 @@ void EnGoma_Draw(Actor* thisx, PlayState* play) {
             this->actor.naviEnemyId = NAVI_ENEMY_GOHMA_EGG;
             y = (s16)(sinf((this->eggTimer * 5.0f * 3.1415f) / 180.0f) * 31.9f);
             y = (s16)(y + 31);
+#if PLATFORM_PSP || PLATFORM_PC
+            // The port normalizes UVs by the tile extent. A zero-size scroll loses the egg's texture.
+            gSPSegment(POLY_OPA_DISP++, 0x08,
+                       Gfx_TexScroll(play->state.gfxCtx, 0, y, gObjectGolEggTex_WIDTH, gObjectGolEggTex_HEIGHT));
+#else
             gSPSegment(POLY_OPA_DISP++, 0x08, func_80094E78(play->state.gfxCtx, 0, y));
+#endif
             Matrix_Push();
             Matrix_Scale(this->eggScale, 1.0f / this->eggScale, this->eggScale, MTXMODE_APPLY);
             Matrix_RotateY(this->eggSquishAngle * 0.15f, MTXMODE_APPLY);

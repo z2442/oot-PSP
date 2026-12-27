@@ -29,6 +29,11 @@ void Skybox_Draw(SkyboxContext* skyboxCtx, GraphicsContext* gfxCtx, s16 skyboxId
     if (blend == 0) {
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_DECALRGBA, G_CC_DECALRGBA);
         gDPSetCycleType(POLY_OPA_DISP++, G_CYC_1CYCLE);
+    } else if (skyboxCtx->drawType == SKYBOX_DRAW_128) {
+        // Use the port's two-pass crossfade with a neutral tint and the current sky blend.
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, blend, 255, 255, 255, 255);
+        gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL1, TEXEL0, LOD_FRACTION, TEXEL0, 0, 0, 0, 1,
+                          COMBINED, 0, PRIMITIVE, 0, COMBINED, 0, PRIMITIVE, 0);
     }
 #endif
 

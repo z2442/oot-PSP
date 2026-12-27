@@ -55,13 +55,9 @@ static u32 OotPspAssetBuilder_ReadBe32(const u8* data) {
     return ((u32)data[0] << 24) | ((u32)data[1] << 16) | ((u32)data[2] << 8) | (u32)data[3];
 }
 
-static s32 OotPspAssetBuilder_ReadAt(SceUID fd, u32 offset, void* output, size_t size) {
+static s32 OotPspAssetBuilder_ReadFully(SceUID fd, void* output, size_t size) {
     u8* cursor = output;
     s32 zeroReads = 0;
-
-    if (sceIoLseek32(fd, (s32)offset, PSP_SEEK_SET) < 0) {
-        return false;
-    }
 
     while (size != 0) {
         size_t chunk = size > OOT_PSP_IO_CHUNK_SIZE ? OOT_PSP_IO_CHUNK_SIZE : size;
@@ -82,6 +78,10 @@ static s32 OotPspAssetBuilder_ReadAt(SceUID fd, u32 offset, void* output, size_t
         size -= read;
     }
     return true;
+}
+
+static s32 OotPspAssetBuilder_ReadAt(SceUID fd, u32 offset, void* output, size_t size) {
+    return (sceIoLseek32(fd, (s32)offset, PSP_SEEK_SET) >= 0) && OotPspAssetBuilder_ReadFully(fd, output, size);
 }
 
 static s32 OotPspAssetBuilder_WriteAt(SceUID fd, u32 offset, const void* input, size_t size) {
@@ -184,16 +184,15 @@ static s32 OotPspAssetBuilder_ValidateRom(SceUID fd) {
     }
     while (remaining != 0) {
         size_t chunk = remaining > OOT_PSP_IO_CHUNK_SIZE ? OOT_PSP_IO_CHUNK_SIZE : remaining;
-        s32 read = sceIoRead(fd, buffer, chunk);
 
-        if (read <= 0) {
+        if (!OotPspAssetBuilder_ReadFully(fd, buffer, chunk)) {
             free(buffer);
             OotPspAssetBuilder_ShowError("Could not read the ROM");
             return false;
         }
-        crc = crc32(crc, buffer, read);
-        remaining -= read;
-        processed += read;
+        crc = crc32(crc, buffer, chunk);
+        remaining -= chunk;
+        processed += chunk;
         if (((processed & 0xFFFFF) == 0) || (remaining == 0)) {
             char status[64];
 
@@ -300,34 +299,31 @@ static s32 OotPspAssetBuilder_DecompressYaz0(const u8* input, size_t inputSize, 
     return true;
 }
 
-static s32 OotPspAssetBuilder_LoadAsset(SceUID romFd, const OotPspDmaEntry* dma, u8** output,
-                                        size_t outputSize) {
-    size_t storedSize = dma->romEnd != 0 ? dma->romEnd - dma->romStart : outputSize;
+// Asset setup runs before OotPspGame_Init gives the system heap to Runtime_Init.
+// Reuse it for the decoded segment instead of needing another contiguous 2.4 MiB.
+static s32 OotPspAssetBuilder_LoadAsset(SceUID romFd, const OotPspDmaEntry* dma, u8* output, size_t outputSize) {
+    size_t storedSize;
     u8* stored;
-    u8* decoded;
+    s32 ok;
 
-    if ((dma->romStart == 0xFFFFFFFFU) || (storedSize == 0)) {
-        return false;
-    }
-    stored = malloc(storedSize);
-    if ((stored == NULL) || !OotPspAssetBuilder_ReadAt(romFd, dma->romStart, stored, storedSize)) {
-        free(stored);
+    if ((dma->romStart == 0xFFFFFFFFU) || (outputSize == 0) || (outputSize > sizeof(gOotPspSystemHeap))) {
         return false;
     }
     if (dma->romEnd == 0) {
-        *output = stored;
-        return true;
+        return OotPspAssetBuilder_ReadAt(romFd, dma->romStart, output, outputSize);
     }
-
-    decoded = malloc(outputSize);
-    if ((decoded == NULL) || !OotPspAssetBuilder_DecompressYaz0(stored, storedSize, decoded, outputSize)) {
-        free(decoded);
-        free(stored);
+    if (dma->romEnd <= dma->romStart) {
         return false;
     }
+    storedSize = dma->romEnd - dma->romStart;
+    stored = malloc(storedSize);
+    if (stored == NULL) {
+        return false;
+    }
+    ok = OotPspAssetBuilder_ReadAt(romFd, dma->romStart, stored, storedSize) &&
+         OotPspAssetBuilder_DecompressYaz0(stored, storedSize, output, outputSize);
     free(stored);
-    *output = decoded;
-    return true;
+    return ok;
 }
 
 static s32 OotPspAssetBuilder_TransformAsset(u8* data, size_t size, size_t assetIndex, const u8** manifestCursor,
@@ -496,7 +492,7 @@ static s32 OotPspAssetBuilder_Build(SceUID romFd, const char* outputPath, const 
         const OotPspExternalAsset* asset = &gOotPspExternalAssets[assetIndex];
         const OotPspDmaEntry* dma = OotPspAssetBuilder_FindDmaEntry(dmaEntries, asset);
         size_t assetSize = asset->vromEnd - asset->vromStart;
-        u8* data = NULL;
+        u8* data = gOotPspSystemHeap;
         char status[64];
 
         if ((assetIndex & 7) == 0) {
@@ -519,10 +515,9 @@ static s32 OotPspAssetBuilder_Build(SceUID romFd, const char* outputPath, const 
                 goto cleanup;
             }
         } else {
-            if (!OotPspAssetBuilder_LoadAsset(romFd, dma, &data, assetSize)) {
+            if (!OotPspAssetBuilder_LoadAsset(romFd, dma, data, assetSize)) {
                 snprintf(status, sizeof(status), "Could not extract %.36s", asset->name);
                 OotPspAssetBuilder_ShowError(status);
-                free(data);
                 goto cleanup;
             }
             if ((asset->flags != 0) &&
@@ -530,15 +525,12 @@ static s32 OotPspAssetBuilder_Build(SceUID romFd, const char* outputPath, const 
                                                    permutations, permutationCount)) {
                 snprintf(status, sizeof(status), "Could not convert %.36s", asset->name);
                 OotPspAssetBuilder_ShowError(status);
-                free(data);
                 goto cleanup;
             }
             if (!OotPspAssetBuilder_WriteAt(outputFd, asset->fileOffset, data, assetSize)) {
                 OotPspAssetBuilder_ShowError("Could not write the asset file");
-                free(data);
                 goto cleanup;
             }
-            free(data);
         }
         nativeSeen += asset->flags != 0;
         if ((assetIndex + 1) == gOotPspExternalAssetCount) {
@@ -610,6 +602,7 @@ s32 OotPspAssetBuilder_Ensure(void) {
     }
     ok = OotPspAssetBuilder_ValidateRom(romFd) && OotPspAssetBuilder_Build(romFd, outputPath, tempPath);
     sceIoClose(romFd);
+    memset(gOotPspSystemHeap, 0, sizeof(gOotPspSystemHeap));
     if (ok) {
         OotPspAssetBuilder_ShowProgress(1000, "Asset setup complete");
         sceKernelDelayThread(250000);

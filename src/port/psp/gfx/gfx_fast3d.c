@@ -3464,6 +3464,16 @@ static inline float gfx_texture_shift_scale(uint8_t shift) {
     return scales[shift & 0xF];
 }
 
+// The RDP clamps at the tile boundary before masking. When a tile spans
+// several copies of one loaded image (owl feathers), the GE must repeat it.
+static inline uint8_t gfx_tile_sampler_mode(uint8_t mode, uint8_t mask, uint16_t lo, uint16_t hi) {
+    if ((mode & G_TX_CLAMP) && mask != G_TX_NOMASK && hi >= lo &&
+        (hi - lo + 4) >= (2 << (mask + G_TEXTURE_IMAGE_FRAC))) {
+        return mode & ~G_TX_CLAMP;
+    }
+    return mode;
+}
+
 static void gfx_prepare_texture_coord_state(struct TriPipelineState* state, int coordSlot, int textureSlot,
                                             bool linear_filter) {
     const TextureTileState* tileState = gfx_get_texture_tile(textureSlot);
@@ -3729,18 +3739,20 @@ static void gfx_prepare_tri_pipeline_state(void) {
                 import_texture(i);
                 rdp.textures_changed[i] = false;
             }
+            const uint8_t cms = gfx_tile_sampler_mode(tileState->cms, tileState->masks, tileState->uls, tileState->lrs);
+            const uint8_t cmt = gfx_tile_sampler_mode(tileState->cmt, tileState->maskt, tileState->ult, tileState->lrt);
             if (backend_state_dirty ||
                 linear_filter != rendering_state.textures[i]->linear_filter ||
-                tileState->cms != rendering_state.textures[i]->cms ||
-                tileState->cmt != rendering_state.textures[i]->cmt ||
+                cms != rendering_state.textures[i]->cms ||
+                cmt != rendering_state.textures[i]->cmt ||
                 tileState->masks != rendering_state.textures[i]->masks ||
                 tileState->maskt != rendering_state.textures[i]->maskt) {
                 gfx_flush();
-                gfx_rapi->set_sampler_parameters(i, linear_filter, tileState->cms, tileState->cmt,
+                gfx_rapi->set_sampler_parameters(i, linear_filter, cms, cmt,
                                                  tileState->masks, tileState->maskt);
                 rendering_state.textures[i]->linear_filter = linear_filter;
-                rendering_state.textures[i]->cms = tileState->cms;
-                rendering_state.textures[i]->cmt = tileState->cmt;
+                rendering_state.textures[i]->cms = cms;
+                rendering_state.textures[i]->cmt = cmt;
                 rendering_state.textures[i]->masks = tileState->masks;
                 rendering_state.textures[i]->maskt = tileState->maskt;
             }
@@ -6058,9 +6070,13 @@ static GFX_DL_HANDLER void gfx_dp_decode_combine(uint32_t w0, uint32_t w1, struc
     }
 
     if (((rdp.other_mode_h & (3U << G_MDSFT_CYCLETYPE)) == G_CYC_2CYCLE) &&
-        gfx_cc_is_one(alphaA0, alphaB0, alphaC0, alphaD0) &&
-        gfx_cc_is_combined_mul_primitive(alphaA1, alphaB1, alphaC1, alphaD1)) {
-        alphaComb = color_comb(G_ACMUX_0, G_ACMUX_0, G_ACMUX_0, G_ACMUX_PRIMITIVE);
+        gfx_cc_is_one(alphaA0, alphaB0, alphaC0, alphaD0)) {
+        if (gfx_cc_is_combined_mul_primitive(alphaA1, alphaB1, alphaC1, alphaD1)) {
+            alphaComb = color_comb(G_ACMUX_0, G_ACMUX_0, G_ACMUX_0, G_ACMUX_PRIMITIVE);
+        } else if (gfx_cc_is_combined_mul_shade(alphaA1, alphaB1, alphaC1, alphaD1)) {
+            // Zora's Domain waterfall foam fades to transparent at the outer vertices.
+            alphaComb = color_comb(G_ACMUX_0, G_ACMUX_0, G_ACMUX_0, G_ACMUX_SHADE);
+        }
     }
 
     if (gfx_cc_is_two_cycle_texture_blend_mul_color(rgbA0, rgbB0, rgbC0, rgbD0, rgbA1, rgbB1, rgbC1,

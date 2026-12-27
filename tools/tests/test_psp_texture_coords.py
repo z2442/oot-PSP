@@ -32,6 +32,8 @@ preamble = r'''
 #define HALF_SCREEN_HEIGHT 120
 #define GFX_DL_HANDLER
 #define G_TX_NOMASK 0
+#define G_TX_CLAMP 2
+#define G_TEXTURE_IMAGE_FRAC 2
 #define MAX_BUFFERED 16
 struct RGBA { uint8_t r, g, b, a; };
 struct ColorCombiner { int vertex_color_source[2]; };
@@ -88,6 +90,11 @@ static void close_to(float actual, float expected) {
     assert(fabsf(actual - expected) < 0.00001f);
 }
 int main(void) {
+    // Owl torso: a 16x16 image repeats across a 640x192 tile.
+    assert(gfx_tile_sampler_mode(G_TX_CLAMP, 4, 0, 0x9fc) == 0);
+    assert(gfx_tile_sampler_mode(G_TX_CLAMP, 4, 0, 0x2fc) == 0);
+    assert(gfx_tile_sampler_mode(G_TX_CLAMP, 4, 0, 0x3c) == G_TX_CLAMP);
+    assert(gfx_tile_sampler_mode(G_TX_CLAMP, 0, 0, 0x9fc) == G_TX_CLAMP);
     struct ShaderProgram shader = {0};
     struct ColorCombiner comb={0};
     rendering_state.tri_pipeline.comb=&comb;

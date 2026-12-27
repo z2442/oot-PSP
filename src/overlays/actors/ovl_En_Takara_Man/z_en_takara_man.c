@@ -49,6 +49,12 @@ ActorProfile En_Takara_Man_Profile = {
 
 static u8 sTakaraIsInitialized = false;
 
+#if PLATFORM_PSP || PLATFORM_PC
+void EnTakaraMan_ResetScene(void) {
+    sTakaraIsInitialized = false;
+}
+#endif
+
 void EnTakaraMan_Destroy(Actor* thisx, PlayState* play) {
 }
 

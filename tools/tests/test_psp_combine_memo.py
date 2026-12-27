@@ -25,6 +25,7 @@ preamble = r'''
 #include <string.h>
 #include "gfx_cc.h"
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define GFX_DL_HANDLER
 ''' + constants + r'''
 static struct {
@@ -42,6 +43,14 @@ tests = r'''
 static uint32_t rng=12345;
 static uint32_t next(void) { rng=rng*1664525U+1013904223U; return rng; }
 int main(void) {
+    struct GfxCombineDecode material;
+    rdp.other_mode_h = G_CYC_2CYCLE;
+    // Waterfall foam uses SHADE alpha, the sky uses a two-pass blend with a neutral primitive.
+    gfx_dp_decode_combine(0xfc267e04, 0x1f10fdff, &material);
+    assert(material.two_texture_blend);
+    assert(material.alpha == color_comb(G_ACMUX_0, G_ACMUX_0, G_ACMUX_0, G_ACMUX_SHADE));
+    gfx_dp_decode_combine(0xfc26fe03, 0x1f0cfdff, &material);
+    assert(material.two_texture_blend && material.two_texture_blend_uses_prim_lod);
     /* A small pool of real character/effect words plus random ones. Reusing
      * pool entries produces memo hits; 4096 distinct keys force collisions
      * in the 64-entry table, so way replacement is exercised too. */

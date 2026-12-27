@@ -18,6 +18,10 @@
 #endif
 #if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
+
+void EnNiw_ResetScene(void);
+void EnDivingGame_ResetScene(void);
+void EnTakaraMan_ResetScene(void);
 #endif
 #include "terminal.h"
 #include "translation.h"
@@ -2354,6 +2358,12 @@ void Actor_InitContext(PlayState* play, ActorContext* actorCtx, ActorEntry* play
     bzero(actorCtx, sizeof(ActorContext));
 
     ActorOverlayTable_Init();
+#if PLATFORM_PSP || PLATFORM_PC
+    // Statically linked actor overlays retain their duplicate guards across scene loads.
+    EnNiw_ResetScene();
+    EnDivingGame_ResetScene();
+    EnTakaraMan_ResetScene();
+#endif
     Matrix_MtxFCopy(&play->billboardMtxF, &gIdentityMtxF);
     Matrix_MtxFCopy(&play->viewProjectionMtxF, &gIdentityMtxF);
 

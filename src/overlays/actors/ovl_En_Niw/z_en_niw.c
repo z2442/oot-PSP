@@ -95,6 +95,14 @@ static u8 sLowerRiverSpawned = false;
 
 static u8 sUpperRiverSpawned = false;
 
+#if PLATFORM_PSP || PLATFORM_PC
+void EnNiw_ResetScene(void) {
+    sLowerRiverSpawned = false;
+    D_80AB85E0 = 0;
+    sUpperRiverSpawned = false;
+}
+#endif
+
 static ColliderCylinderInit sCylinderInit1 = {
     {
         COL_MATERIAL_HIT5,
