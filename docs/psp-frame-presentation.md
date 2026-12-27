@@ -19,8 +19,8 @@ states with their own native update interval retain that interval.
 The design follows the separation of simulation and presentation used by
 [sf64-psp](https://github.com/TheMrIron2/sf64-psp/blob/master/src/psp/frame_interpolation.c),
 with an OoT-specific history implementation. The scheduler preserves each task's
-original VI update rate. A normal three-VI game tick remains 50 ms; selecting
-60 FPS replays its completed display list three times, with render-only matrix
+original VI update rate. A normal three-VI game tick remains 50 ms. At
+60 FPS the scheduler can replay the display list up to three times, with matrix
 fractions of 1/3, 2/3 and 1. It never reruns game updates, actor draw callbacks,
 pose sampling, collision, timers, input or animation event handling for those
 extra presentations. The last presentation uses the exact simulation matrices,
@@ -31,13 +31,18 @@ graphics arena. Matching uses actor/effect identity, matrix creation site and
 ordinal within that site. Changed group counts, new/reused allocations, scene,
 room or camera mode changes, large translation jumps, flips and abrupt scale
 changes use the current transform. History resets around HOME and display mode
-changes. Pause, transitions and states without captured world matrices use their
-native task cadence. HUD matrices are outside the capture scope.
+changes. Paused frames and tasks without recorded transforms or effects use
+their native cadence. HUD matrices are outside the capture scope.
 
-This smooths matrix-driven motion and skeletal poses. Texture frame changes,
-vertex deformation, colors and HUD animation still advance at their original
-simulation cadence. Matrix blending is linear, so extreme rotations snap rather
-than blend through a collapsed pose. Intermediate presentations introduce up to
+The renderer also samples title fire, scrolling textures, translucent actor
+colors and song-effect vertex alpha at each presentation. Each queued frame
+keeps its own command destinations. The Media Engine reads song alpha from a
+render snapshot so the game can prepare the next tick independently. The
+final pass uses the original command values. Discrete sprite changes and HUD
+timers still advance at the game tick rate.
+
+Matrix blending is linear, so extreme rotations snap to the new pose.
+Intermediate presentations introduce up to
 two VIs of visual delay relative to the current simulation sample. 60 FPS is a
 target. Expensive scenes can run slower on hardware.
 
@@ -46,7 +51,9 @@ the previous queued swap to reach the display. The scheduler can start
 preparing the next frame as soon as a buffer is available. Native single-pass
 tasks and VSync-off rendering use the microsecond timer. Returning to timed
 presentation starts a fresh deadline, so time spent waiting for the display
-never produces catch-up simulation ticks.
+never produces catch-up simulation ticks. With either VSync setting, a
+missed intermediate slot can be skipped. The scheduler always renders the
+final pose and signals completion once per task.
 
 ## Buffer ownership
 
@@ -87,6 +94,8 @@ the PSP-1000 LCD texture allocation keeps a stable EDRAM address.
 
 `tools/tests/test_psp_frame_interpolation.py` checks history matching, graphics
 arena reuse, discontinuities, scope exclusion, context changes and overflow.
+`tools/tests/test_texture_animation.py` checks title fire, scroll wraparound,
+actor colors and song fades with both PSP paths and the PC and Vita layouts.
 `tools/tests/test_psp_frame_pacing.py` checks presentation times, one completion
 per task, native update intervals, overruns and 32-bit timer wraparound.
 `tools/tests/test_psp_vsync.py` checks configuration, HOME controls, scanout

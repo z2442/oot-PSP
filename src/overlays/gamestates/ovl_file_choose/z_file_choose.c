@@ -1213,6 +1213,10 @@ void FileSelect_DrawFileInfo(GameState* thisx, s16 fileIndex, s16 isActive) {
         }
     }
 
+#ifdef TARGET_VITA
+    // Names remain visible independently of the expanded file details.
+    if (this->fileInfoAlpha[fileIndex] != 0)
+#endif
     if ((fileIndex == this->selectedFileIndex) || (fileIndex == this->copyDestFileIndex)) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0, 0,
@@ -1395,13 +1399,18 @@ void FileSelect_DrawWindowContents(GameState* thisx) {
                         G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
     gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
 
-    // draw next title label
-    gDPPipeSync(POLY_OPA_DISP++);
-    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, this->titleAlpha[1]);
-    gDPLoadTextureBlock(POLY_OPA_DISP++, sTitleLabels[gSaveContext.language][this->nextTitleLabel], G_IM_FMT_IA,
-                        G_IM_SIZ_8b, 128, 16, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK,
-                        G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
+#ifdef TARGET_VITA
+    if (this->titleAlpha[1] != 0)
+#endif
+    {
+        // draw next title label
+        gDPPipeSync(POLY_OPA_DISP++);
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, this->titleAlpha[1]);
+        gDPLoadTextureBlock(POLY_OPA_DISP++, sTitleLabels[gSaveContext.language][this->nextTitleLabel], G_IM_FMT_IA,
+                            G_IM_SIZ_8b, 128, 16, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK,
+                            G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+        gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
+    }
 
     temp = 4;
 
@@ -1409,6 +1418,11 @@ void FileSelect_DrawWindowContents(GameState* thisx) {
 
     // draw file info box (large box when a file is selected)
     for (fileIndex = 0; fileIndex < 3; fileIndex++, temp += 20) {
+#ifdef TARGET_VITA
+        if (this->fileInfoAlpha[fileIndex] == 0) {
+            continue;
+        }
+#endif
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, this->windowColor[0], this->windowColor[1], this->windowColor[2],
                         this->fileInfoAlpha[fileIndex]);
@@ -1480,6 +1494,11 @@ void FileSelect_DrawWindowContents(GameState* thisx) {
 
     // draw primary action buttons (copy/erase)
     for (quadVtxIndex = 0, i = 0; i < 2; i++, quadVtxIndex += 4) {
+#ifdef TARGET_VITA
+        if (this->actionButtonAlpha[i] == 0) {
+            continue;
+        }
+#endif
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, this->windowColor[0], this->windowColor[1], this->windowColor[2],
                         this->actionButtonAlpha[i]);
@@ -1493,6 +1512,11 @@ void FileSelect_DrawWindowContents(GameState* thisx) {
 
     // draw confirm buttons (yes/quit)
     for (quadVtxIndex = 0, i = 0; i < 2; i++, quadVtxIndex += 4) {
+#ifdef TARGET_VITA
+        if (this->actionButtonAlpha[i + 2] == 0) {
+            continue;
+        }
+#endif
         temp = this->confirmButtonTexIndices[i];
 
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, this->windowColor[0], this->windowColor[1], this->windowColor[2],
@@ -2150,10 +2174,15 @@ void FileSelect_Main(GameState* thisx) {
                             1 << 10);
     }
 
-    gDPPipeSync(POLY_OPA_DISP++);
-    gSPDisplayList(POLY_OPA_DISP++, sScreenFillSetupDL);
-    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, 0, sScreenFillAlpha);
-    gDPFillRectangle(POLY_OPA_DISP++, 0, 0, gScreenWidth - 1, gScreenHeight - 1);
+#ifdef TARGET_VITA
+    if (sScreenFillAlpha != 0)
+#endif
+    {
+        gDPPipeSync(POLY_OPA_DISP++);
+        gSPDisplayList(POLY_OPA_DISP++, sScreenFillSetupDL);
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, 0, sScreenFillAlpha);
+        gDPFillRectangle(POLY_OPA_DISP++, 0, 0, gScreenWidth - 1, gScreenHeight - 1);
+    }
 
     CLOSE_DISPS(this->state.gfxCtx, "../z_file_choose.c", 3035);
 }

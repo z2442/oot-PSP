@@ -1,7 +1,7 @@
 /*
  * PC implementation of the renderer API the shared game code calls
- * (oot_psp_renderer.h): the Fast3D interpreter with the OpenGL backend.
- * Rendering is synchronous on the game thread, which owns the GL context.
+ * (oot_psp_renderer.h): the Fast3D interpreter with GXM on Vita and OpenGL on desktop.
+ * The game thread owns the graphics context.
  */
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -14,8 +14,10 @@
 #include "gfx_pc_gu.h"
 #ifdef TARGET_VITA
 #include "port/vita/render_queue.h"
-#endif
+#include "port/vita/gxm.h"
+#else
 #include "gfx_pc_gl_loader.h"
+#endif
 #include "oot_pc_platform.h"
 #include "oot_pc_video.h"
 
@@ -28,7 +30,9 @@ extern void gfx_scegu_request_pause_background(void);
 extern void gfx_scegu_set_pause_background_active(bool active);
 
 static SDL_Window* sWindow;
+#ifndef TARGET_VITA
 static SDL_GLContext sContext;
+#endif
 static bool sGfxInitialized;
 static bool sFixedBackground;
 
@@ -37,13 +41,8 @@ bool OotPcRenderer_CreateContext(SDL_Window* window) {
     int height;
 
 #ifdef TARGET_VITA
-    width = 960;
-    height = 544;
-    /* vitaGL returns zero when the requested resolution fits the display.
-     * A nonzero result indicates a resolution fallback. */
-    vglInitExtended(0, width, height, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
-    /* Preserve depth precision across the surface and equal-depth fog passes. */
-    vglSetupRuntimeShaderCompiler(SHARK_OPT_DEFAULT, 0, 0, 0);
+    width = GXM_WIDTH;
+    height = GXM_HEIGHT;
 #else
 #ifndef __APPLE__
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -81,11 +80,13 @@ bool OotPcRenderer_CreateContext(SDL_Window* window) {
 void OotPcRenderer_DestroyContext(void) {
 #ifdef TARGET_VITA
     OotVitaRender_Shutdown();
-#endif
+    PcGu_Shutdown();
+#else
     if (sContext != NULL) {
         SDL_GL_DeleteContext(sContext);
         sContext = NULL;
     }
+#endif
     sWindow = NULL;
 }
 
@@ -123,9 +124,12 @@ static void OotPcRenderer_DumpFrame(uint32_t frame, bool fromWindow) {
     char name[64];
     char path[1024];
 
+#ifndef TARGET_VITA
     if (fromWindow) {
         SDL_GL_GetDrawableSize(sWindow, &width, &height);
-    } else {
+    } else
+#endif
+    {
         PcGu_GetRenderSize(&width, &height);
     }
     surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_ABGR8888);
@@ -133,14 +137,16 @@ static void OotPcRenderer_DumpFrame(uint32_t frame, bool fromWindow) {
         return;
     }
     if (fromWindow) {
+#ifdef TARGET_VITA
+        Gxm_ReadDisplay(surface->pixels, surface->pitch / 4);
+#else
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-#ifndef TARGET_VITA
         glReadBuffer(GL_BACK);
-#endif
         for (int y = 0; y < height; y++) {
             glReadPixels(0, height - 1 - y, width, 1, GL_RGBA, GL_UNSIGNED_BYTE,
                          (uint8_t*)surface->pixels + (size_t)y * surface->pitch);
         }
+#endif
     } else {
         PcGu_ReadColor(surface->pixels, surface->pitch / 4);
     }
@@ -177,7 +183,7 @@ void OotPcRenderer_Present(void) {
 #endif
     PcGu_PresentToWindow(width, height, true);
 #ifdef TARGET_VITA
-    vglSwapBuffers(GL_FALSE);
+    Gxm_Present();
 #else
     SDL_GL_SwapWindow(sWindow);
 #endif
@@ -200,7 +206,7 @@ void OotPcRenderer_PresentOverlayFrame(void) {
     }
     OotPcRenderer_DumpIfRequested(true);
 #ifdef TARGET_VITA
-    vglSwapBuffers(GL_FALSE);
+    Gxm_Present();
 #else
     SDL_GL_SwapWindow(sWindow);
 #endif

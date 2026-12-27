@@ -6,6 +6,13 @@
 
 #include "ultra64.h"
 
+/* Fast3D and the backend must agree on the number of reusable slots. */
+#ifdef TARGET_VITA
+#define GFX_TEXTURE_CACHE_CAPACITY 2048
+#else
+#define GFX_TEXTURE_CACHE_CAPACITY 512
+#endif
+
 struct GfxRenderingAPI;
 struct GfxWindowManagerAPI;
 

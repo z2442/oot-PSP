@@ -19,7 +19,11 @@
 #include <windows.h>
 #endif
 
+#ifdef TARGET_VITA
+#include "port/vita/gxm.h"
+#else
 #include "gfx_pc_gl_loader.h"
+#endif
 #include "gfx_pc_gu.h"
 
 #define OVERLAY_FIRST_GLYPH 32
@@ -43,25 +47,29 @@ typedef struct OverlayGlyph {
 
 typedef struct OverlayAtlas {
     int pixelSize;
-    GLuint texture;
+    unsigned int texture;
     unsigned int lastUse;
     OverlayGlyph glyphs[OVERLAY_GLYPH_COUNT];
 } OverlayAtlas;
 
+#ifndef TARGET_VITA
 typedef struct OverlayVertex {
     float x, y, u, v;
     uint32_t color;
 } OverlayVertex;
 
+#endif
 static bool sInitialized;
+#ifndef TARGET_VITA
 static bool sFailed;
-static GLuint sProgram;
-static GLuint sVao;
-static GLuint sVbo;
+static unsigned int sProgram;
+static unsigned int sVao;
+static unsigned int sVbo;
 static GLint uScreen;
 static GLint uMode;
 static GLint uTexel;
 static GLint uTex;
+#endif
 static OverlayAtlas sAtlases[OVERLAY_MAX_ATLASES];
 #ifndef TARGET_VITA
 static unsigned int sUseCounter;
@@ -69,19 +77,24 @@ static unsigned int sUseCounter;
 static OverlayVertex sVertices[OVERLAY_MAX_VERTICES];
 static int sVertexCount;
 static int sBatchMode = -1;
-static GLuint sBatchTexture;
+static unsigned int sBatchTexture;
 static int sWindowWidth;
 static int sWindowHeight;
 
 /* Blurred background: the render target downsampled twice. */
-static GLuint sBgFramebuffers[2];
-static GLuint sBgTextures[2];
+#ifndef TARGET_VITA
+static unsigned int sBgFramebuffers[2];
+static unsigned int sBgTextures[2];
 static int sBgWidth[2];
 static int sBgHeight[2];
+#endif
 static bool sBgValid;
 
 #ifdef TARGET_VITA
-#include "port/vita/overlay_shaders.h"
+static bool Overlay_Init(void) {
+    sInitialized = true;
+    return true;
+}
 #else
 static const char* sVertexShader = "#version 330 core\n"
                                    "layout(location = 0) in vec2 aPos;\n"
@@ -124,19 +137,11 @@ static const char* sFragmentShader =
     "    }\n"
     "}\n";
 
-#endif
-static GLuint Overlay_CompileShader(GLenum type, const char* source) {
-    GLuint shader = glCreateShader(type);
+static unsigned int Overlay_CompileShader(GLenum type, const char* source) {
+    unsigned int shader = glCreateShader(type);
     GLint ok = 0;
 
-#ifdef TARGET_VITA
-    if (shader == 0) {
-        return 0;
-    }
-    vglCgShaderSource(shader, 1, &source, NULL);
-#else
     glShaderSource(shader, 1, &source, NULL);
-#endif
     glCompileShader(shader);
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
     if (!ok) {
@@ -150,8 +155,8 @@ static GLuint Overlay_CompileShader(GLenum type, const char* source) {
 }
 
 static bool Overlay_Init(void) {
-    GLuint vs;
-    GLuint fs;
+    unsigned int vs;
+    unsigned int fs;
     GLint ok = 0;
 
     if (sInitialized || sFailed) {
@@ -166,11 +171,6 @@ static bool Overlay_Init(void) {
     sProgram = glCreateProgram();
     glAttachShader(sProgram, vs);
     glAttachShader(sProgram, fs);
-#ifdef TARGET_VITA
-    glBindAttribLocation(sProgram, 0, "aPos");
-    glBindAttribLocation(sProgram, 1, "aUv");
-    glBindAttribLocation(sProgram, 2, "aColor");
-#endif
     glLinkProgram(sProgram);
     glGetProgramiv(sProgram, GL_LINK_STATUS, &ok);
     if (!ok) {
@@ -201,6 +201,7 @@ static bool Overlay_Init(void) {
     sInitialized = true;
     return true;
 }
+#endif
 
 /* ------------------------------------------------------------------------ */
 /* Font atlases */
@@ -229,11 +230,7 @@ static void Overlay_BuildAtlas(OverlayAtlas* atlas) {
         g->v1 = (y + 8) / 60.f;
     }
     SDL_RenderPresent(renderer);
-    glGenTextures(1, &atlas->texture);
-    glBindTexture(GL_TEXTURE_2D, atlas->texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 160, 60, 0, GL_RGBA, GL_UNSIGNED_BYTE, image->pixels);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    atlas->texture = Gxm_Font(image->pixels);
     SDL_DestroyRenderer(renderer);
     SDL_FreeSurface(image);
 }
@@ -439,16 +436,20 @@ static void Overlay_Flush(void) {
     if (sVertexCount == 0) {
         return;
     }
+#ifdef TARGET_VITA
+    Gxm_Overlay(sVertices, sVertexCount, sBatchMode);
+#else
     glUniform1i(uMode, sBatchMode);
     if (sBatchMode != OVERLAY_MODE_SOLID) {
         glBindTexture(GL_TEXTURE_2D, sBatchTexture);
     }
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(OverlayVertex) * sVertexCount, sVertices);
     glDrawArrays(GL_TRIANGLES, 0, sVertexCount);
+#endif
     sVertexCount = 0;
 }
 
-static void Overlay_SetBatch(int mode, GLuint texture) {
+static void Overlay_SetBatch(int mode, unsigned int texture) {
     if (mode != sBatchMode || (mode != OVERLAY_MODE_SOLID && texture != sBatchTexture)) {
         Overlay_Flush();
         sBatchMode = mode;
@@ -476,6 +477,10 @@ static void Overlay_Quad(float x0, float y0, float x1, float y1, float u0, float
 /* ------------------------------------------------------------------------ */
 /* Background */
 
+#ifdef TARGET_VITA
+void OotPcOverlay_CaptureBackground(void) {
+    sBgValid = Gxm_Background();
+#else
 static void Overlay_EnsureBackgroundTarget(int level, int width, int height) {
     if (sBgTextures[level] != 0 && sBgWidth[level] == width && sBgHeight[level] == height) {
         return;
@@ -500,7 +505,7 @@ void OotPcOverlay_CaptureBackground(void) {
     int width;
     int height;
     int level;
-    GLuint source;
+    unsigned int source;
     int sourceWidth;
     int sourceHeight;
 
@@ -529,6 +534,7 @@ void OotPcOverlay_CaptureBackground(void) {
     }
     sBgValid = true;
     PcGu_RestoreState();
+#endif
 }
 
 void OotPcOverlay_ReleaseBackground(void) {
@@ -555,10 +561,15 @@ void OotPcOverlay_DrawBackground(uint32_t tint) {
     }
     x = (sWindowWidth - dstWidth) * 0.5f;
     y = (sWindowHeight - dstHeight) * 0.5f;
+#ifdef TARGET_VITA
+    Overlay_SetBatch(OVERLAY_MODE_BLUR, 0);
+    Overlay_Quad(x, y, x + dstWidth, y + dstHeight, 0, 0, 1, 1, tint);
+#else
     Overlay_SetBatch(OVERLAY_MODE_BLUR, sBgTextures[1]);
     glUniform2f(uTexel, 1.0f / sBgWidth[1], 1.0f / sBgHeight[1]);
     /* The texture is bottom-up (GL convention). */
     Overlay_Quad(x, y, x + dstWidth, y + dstHeight, 0.0f, 1.0f, 1.0f, 0.0f, tint);
+#endif
 }
 
 /* ------------------------------------------------------------------------ */
@@ -566,6 +577,10 @@ void OotPcOverlay_DrawBackground(uint32_t tint) {
 void OotPcOverlay_Begin(int windowWidth, int windowHeight) {
     sWindowWidth = windowWidth;
     sWindowHeight = windowHeight;
+#ifdef TARGET_VITA
+    Overlay_Init();
+    Gxm_BeginOverlay();
+#else
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, windowWidth, windowHeight);
     glDisable(GL_SCISSOR_TEST);
@@ -586,6 +601,7 @@ void OotPcOverlay_Begin(int windowWidth, int windowHeight) {
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(uTex, 0);
     glUniform2f(uScreen, (float)windowWidth, (float)windowHeight);
+#endif
     sVertexCount = 0;
     sBatchMode = -1;
 }
@@ -658,5 +674,7 @@ void OotPcOverlay_End(void) {
     if (sInitialized) {
         Overlay_Flush();
     }
+#ifndef TARGET_VITA
     glDisable(GL_BLEND);
+#endif
 }

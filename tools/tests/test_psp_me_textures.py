@@ -39,6 +39,7 @@ prelude = r'''
 #include <stdlib.h>
 #include <string.h>
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define GFX_PSP_ME_TEX_TEST 1
 #define GFX_PSP_ME_TEX_UNCACHED(addr) ((uintptr_t)(addr))
 #define GFX_PSP_ME_TEX_SYNC() ((void)0)

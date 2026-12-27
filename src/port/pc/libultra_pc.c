@@ -172,7 +172,7 @@ void osSetEventMesg(UNUSED OSEvent e, UNUSED OSMesgQueue* mq, UNUSED OSMesg msg)
 
 static int OotPc_TimerThread(UNUSED void* arg) {
 #ifdef TARGET_VITA
-    OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_2);
+    OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_1);
 #endif
     SDL_LockMutex(sTimerLock);
     while (sTimerThreadRunning) {

@@ -1,7 +1,7 @@
 /*
  * PC emulation of the PSP GE, at the level of the sceGu calls made by the
  * shared Fast3D interpreter and the PC rendering backend. State is recorded
- * as the GE would hold it and each draw is replayed through OpenGL with one
+ * as the GE would hold it and each draw is replayed through GXM or OpenGL with one
  * shader that implements the GE pipeline: 3D/2D transform, directional
  * lighting, texture functions, alpha test, blending, reversed depth.
  */
@@ -43,6 +43,7 @@ unsigned int PcGu_GetFramebuffer(void);
 void PcGu_RestoreState(void);
 /* Synchronous CPU access to the render target, as VRAM gives on the PSP. */
 #ifdef TARGET_VITA
+void PcGu_Shutdown(void);
 bool PcGu_CopyPauseBackground(bool capture);
 #endif
 void PcGu_ReadColor(uint32_t* rgba, int stride);

@@ -13,6 +13,9 @@
 #include "sfx.h"
 #include "sys_math.h"
 #include "sys_matrix.h"
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+#include "oot_texture_animation.h"
+#endif
 #if PLATFORM_PSP || PLATFORM_PC
 #include "oot_psp_frame_interpolation.h"
 #endif
@@ -2667,7 +2670,13 @@ void Actor_Draw(PlayState* play, Actor* actor) {
         }
     }
 
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    Gfx* xluStart = POLY_XLU_DISP;
+#endif
     actor->draw(actor, play);
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordEffectColors(xluStart, POLY_XLU_DISP);
+#endif
 
     if (actor->colorFilterTimer != 0) {
         if (actor->colorFilterParams & COLORFILTER_BUFFLAG_XLU) {

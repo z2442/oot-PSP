@@ -2073,7 +2073,7 @@ PC_PORT_PLATFORM_SOURCES := \
 	src/port/psp/oot_psp_frame_interpolation.c \
 	src/port/psp/oot_psp_mixer.c
 ifeq ($(PC_PORT_TARGET),vita)
-PC_PORT_PLATFORM_SOURCES := $(filter-out %/gfx_pc_gl_loader.c,$(PC_PORT_PLATFORM_SOURCES)) src/port/vita/render_queue.c
+PC_PORT_PLATFORM_SOURCES := $(filter-out %/gfx_pc_gl_loader.c,$(PC_PORT_PLATFORM_SOURCES)) src/port/vita/render_queue.c src/port/vita/gxm.c
 PC_PORT_META_DIR := assets/psp/$(VERSION)
 PC_PORT_ASSET_SEGMENT_SOURCE := $(PC_PORT_BUILD_DIR)/oot_psp_asset_segments_arm.S
 PC_PORT_GENERATED_TABLE_SOURCES := $(addprefix $(PC_PORT_BUILD_DIR)/,oot_psp_asset_segments.c oot_psp_asset_tables.c oot_psp_audio_tables.c)
@@ -2170,7 +2170,7 @@ ifeq ($(PC_PORT_TARGET),vita)
 PC_PORT_EXE := $(PC_PORT_BUILD_DIR)/oot-vita.elf
 PC_PORT_AR ?= arm-vita-eabi-ar
 PC_PORT_LDFLAGS := -Wl,--gc-sections,-q
-PC_PORT_LIBS := -lvitaGL -lvitashark -lSceShaccCgExt -lSceShaccCg_stub -lkubridge_stub -ltaihen_stub \
+PC_PORT_LIBS := -lSceGxm_stub -lSceDisplay_stub -lvitashark -lSceShaccCgExt -lSceShaccCg_stub -lkubridge_stub -ltaihen_stub \
 	-lmathneon -lSceKernelDmacMgr_stub -lSDL2_gfx -ljpeg -lz \
 	$(shell arm-vita-eabi-pkg-config --libs sdl2)
 else

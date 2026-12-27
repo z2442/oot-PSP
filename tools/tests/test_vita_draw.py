@@ -1,4 +1,4 @@
-"""Exercise the Vita draw optimizations with a recording GL stub."""
+"""Exercise Vita vertex decoding and native GXM submission with host memory."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,22 +22,35 @@ test = r"""
 #include <string.h>
 #include "gfx_pc_gu_constants.h"
 #define TARGET_VITA
-typedef int GLint;
-typedef unsigned GLuint;
-static int uploads, lights;
-#define glUseProgram(id) ((void)0)
-#define glUniform1i(...) (++uploads)
-#define glUniform1f(...) (++uploads)
-#define glUniform2f(...) (++uploads)
-#define glUniform4f(...) (++uploads)
-#define glUniform4fv(...) (++uploads)
-#define PcGu_ApplyLighting(s) (++lights)
+#include "gfx_pc_gu_state.h"
+static PcGuState sState;
 """
-test += section("typedef struct PcGuVertex {", "static GLuint sFramebuffer")
-test += section("typedef struct PcGuProgram {", "/* Last GL state")
-test += section("static void PcGu_ColorToFloats(", "static void PcGu_Identity(")
-test += section("#ifdef TARGET_VITA\nstatic inline bool PcGu_UniformChanged", "static void PcGu_Draw(")
+test += section("static size_t PcGu_Align(", "static void PcGu_Draw(")
 test += section("static void PcGu_ExpandFog(", "#endif")
+source = (gfx.parent.parent / "vita/gxm.c").read_text()
+test += r"""
+#define W 960
+#define H 544
+#define GXM_CACHE_BYTES 512
+#define GXM_TEXTURE_SLOTS 2
+static uint8_t cache[GXM_CACHE_BYTES];
+static size_t cacheUsed;
+static void *textures[3];
+static int waits;
+static void finish(void) { waits++; }
+static bool texture(void** tex, void* data, int w, int h, bool linear) {
+    *tex = data;
+    return true;
+}
+static PcGuVertex recorded[6];
+static void Gxm_Draw(const PcGuState* state, const PcGuVertex* vertices, size_t count, bool through) {
+    assert(count == 6 && through);
+    sState = *state;
+    memcpy(recorded, vertices, sizeof(recorded));
+}
+"""
+test += section("void Gxm_ResetTextures(", "static SceGxmBlendFactor factor(")
+test += section("void Gxm_Clear(", "static void overlay(")
 test += r"""
 int main(void) {
     uint8_t input[24 * 1024];
@@ -53,35 +66,28 @@ int main(void) {
         }
     }
 
-    sGeneral.id = 1;
-    sModulate.id = 2;
-    sTargetWidth = 960;
-    sTargetHeight = 544;
-    PcGu_ApplyUniforms(&sState, false, true, false);
-    assert(sActive == &sModulate && uploads == 11);
-    uploads = 0;
-    for (int i = 0; i < 100; i++) PcGu_ApplyUniforms(&sState, false, true, false);
-    assert(uploads == 0);
-    sState.enabled[GU_TEXTURE_2D] = true;
-    sState.texture = 4;
-    PcGu_ApplyUniforms(&sState, true, false, false);
-    assert(uploads == 2);
-    sState.projection[15] = 1;
-    PcGu_ApplyUniforms(&sState, true, true, false);
-    assert(uploads == 3);
-    sState.enabled[GU_ALPHA_TEST] = true;
-    sState.alphaRef = 123;
-    PcGu_ApplyUniforms(&sState, true, true, true);
-    assert(uploads == 17 && sActive == &sGeneral && sGeneral.cutoff == 123 && lights == 0);
-    sState.enabled[GU_LIGHTING] = true;
-    PcGu_ApplyUniforms(&sState, true, true, false);
-    assert(uploads == 18 && lights == 1);
-    sState.enabled[GU_ALPHA_TEST] = false;
-    sState.texScale[0] = 0.5f;
-    PcGu_ApplyUniforms(&sState, true, true, false);
-    assert(sActive == &sModulate && uploads == 20 && lights == 2);
-    assert(sModulate.texTransform[0] == 0.5f && sGeneral.texTransform[0] == 0);
-    puts("2048 fog vertices matched. Shader switches, lighting and redundant upload checks passed.");
+    uint32_t pixels[20];
+    for (int i = 0; i < 20; i++) pixels[i] = i + 1;
+    Gxm_Upload(1, 5, 4, pixels);
+    assert(cacheUsed == 128 && textures[1] == cache);
+    for (int y = 0; y < 4; ++y)
+        assert(!memcmp(cache + 32*y, pixels + 5*y, 20));
+    Gxm_Upload(2, 10, 2, pixels);
+    assert(cacheUsed == 256 && textures[2] == cache + 128 && !waits);
+    Gxm_ResetTextures(NULL);
+    assert(!cacheUsed && !textures[1] && !textures[2] && waits == 1);
+
+    PcGuState clear = { .clearDepth = 1234, .clearColor = 0x11223344, .scissor = {5, 6, 9, 12} };
+    Gxm_Clear(&clear, GU_DEPTH_BUFFER_BIT);
+    assert(sState.enabled[GU_DEPTH_TEST] && sState.pixelMask == ~0U);
+    assert(recorded[0].x == 0 && recorded[4].x == W && recorded[4].y == H);
+    assert(recorded[0].z == 1234 && sState.depthFunc == GU_ALWAYS);
+    clear.enabled[GU_SCISSOR_TEST] = true;
+    Gxm_Clear(&clear, GU_COLOR_BUFFER_BIT);
+    assert(!sState.enabled[GU_DEPTH_TEST] && !sState.pixelMask);
+    assert(recorded[0].x == 5 && recorded[0].y == 6 && recorded[4].x == 9 && recorded[4].y == 12);
+    assert(!memcmp(recorded[0].color, &clear.clearColor, 4));
+    puts("Vita fog vertices, GXM texture stride, cache reuse and masked clears passed.");
 }
 """
 with tempfile.TemporaryDirectory() as temp:

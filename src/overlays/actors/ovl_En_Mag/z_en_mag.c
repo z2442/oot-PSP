@@ -12,6 +12,9 @@
 #include "gfx.h"
 #include "gfx_setupdl.h"
 #include "gfxalloc.h"
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+#include "oot_texture_animation.h"
+#endif
 #if PLATFORM_N64
 #include "n64dd.h"
 #endif
@@ -518,9 +521,16 @@ static void EnMag_DrawPspEffectTextures(Gfx** gfxP, PlayState* play, void* maskT
         return;
     }
 
-    EnMag_BuildPspEffectTexture(texture, EnMag_GetObjectTexture(play, this, maskTex),
-                                EnMag_GetObjectTexture(play, this, effectTex), maskWidth, maskHeight, effectWidth,
-                                effectHeight, textureWidth, textureHeight, shifts, shiftt, this);
+    const u8* mask = EnMag_GetObjectTexture(play, this, maskTex);
+    const u8* flame = EnMag_GetObjectTexture(play, this, effectTex);
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    if (textureWidth != 64 || textureHeight != 64 || effectWidth != 32 || effectHeight != 32 ||
+        shifts != 1 || shiftt != 1 || !OotTexture_RecordTitleFire(texture, mask, flame, this->effectScroll))
+#endif
+    {
+        EnMag_BuildPspEffectTexture(texture, mask, flame, maskWidth, maskHeight, effectWidth, effectHeight,
+                                    textureWidth, textureHeight, shifts, shiftt, this);
+    }
 
     gDPLoadTextureBlock(gfx++, texture, G_IM_FMT_I, G_IM_SIZ_8b, textureWidth, textureHeight, 0,
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,

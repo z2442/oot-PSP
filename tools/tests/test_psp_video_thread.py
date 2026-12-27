@@ -28,6 +28,7 @@ stubs = r'''
 #include <stdlib.h>
 #include <string.h>
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define F3DEX_GBI_2 1
 #define OOT_PSP_NATIVE_MESH_ENTRIES 2
 static struct { bool pinned; } sNativeMeshes[OOT_PSP_NATIVE_MESH_ENTRIES];

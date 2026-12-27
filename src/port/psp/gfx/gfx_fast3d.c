@@ -53,6 +53,9 @@
 #if GFX_PSP_GE
 #include "buffers.h"
 #include "oot_psp_frame_interpolation.h"
+#ifdef TARGET_PSP
+#include "oot_texture_animation.h"
+#endif
 #include "oot_psp_zone_profile.h"
 #endif
 #include "oot_port_macros.h"
@@ -405,8 +408,8 @@ struct TextureHashmapNode {
     bool linear_filter;
 };
 static struct {
-    struct TextureHashmapNode *hashmap[1024];
-    struct TextureHashmapNode pool[512];
+    struct TextureHashmapNode *hashmap[2 * GFX_TEXTURE_CACHE_CAPACITY];
+    struct TextureHashmapNode pool[GFX_TEXTURE_CACHE_CAPACITY];
     uint32_t pool_pos;
 } gfx_texture_cache;
 #if GFX_PSP_GE
@@ -2169,6 +2172,10 @@ static unsigned int gfx_texture_cache_upload_size(uint16_t width, uint16_t heigh
         upload_height = height;
     }
 
+#ifdef TARGET_VITA
+    /* GXM linear RGBA8 textures use an eight-pixel row alignment. */
+    return ((upload_width + 7U) & ~7U) * upload_height * 4U;
+#else
     /* The GE rounds each texture row to a 16-byte stride. Tiny intensity
      * maps need that storage too, even though their sampling width is 8. */
     upload_size = (((size_t)upload_width * bytes_per_pixel + 15) & ~(size_t)15) * upload_height;
@@ -2178,6 +2185,7 @@ static unsigned int gfx_texture_cache_upload_size(uint16_t width, uint16_t heigh
     }
 
     return (unsigned int)upload_size;
+#endif
 }
 #endif
 
@@ -2193,7 +2201,8 @@ static void gfx_texture_cache_reset(void) {
     rendering_state.bound_texture_tile = -1;
 #endif
     gfx_texture_cache.pool_pos = 0;
-    memset(gfx_texture_cache.pool, 0, sizeof(gfx_texture_cache.pool));
+    /* The hash heads are the only entry points. Each new node below
+     * initializes every field, so clearing the entire pool is redundant. */
     memset(gfx_texture_cache.hashmap, 0, sizeof(gfx_texture_cache.hashmap));
     rdp.textures_changed[0] = true;
     rdp.textures_changed[1] = true;
@@ -2250,7 +2259,7 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
 #else
     const bool dynamic_source = false;
 #endif
-    hash = (hash >> 5) & 0x3ff;
+    hash = (hash >> 5) % (2 * GFX_TEXTURE_CACHE_CAPACITY);
     node = &gfx_texture_cache.hashmap[hash];
     uint32_t importWidth;
     uint32_t importHeight;
@@ -2337,9 +2346,7 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
         //puts("Clearing texture cache");
     }
     *node = &gfx_texture_cache.pool[gfx_texture_cache.pool_pos++];
-    if ((*node)->texture_addr == NULL) {
-        (*node)->texture_id = gfx_rapi->new_texture();
-    }
+    (*node)->texture_id = gfx_rapi->new_texture();
     /*@Note: unneeded due to sequential GE flow */
     //gfx_rapi->select_texture(tile, (*node)->texture_id);
     gfx_rapi->set_sampler_parameters(tile, false, 0, 0, G_TX_NOMASK, G_TX_NOMASK);
@@ -3396,7 +3403,11 @@ static bool gfx_prepare_flame_atlas(void) {
 
     gfx_flush();
     if (entry->textureId == 0) {
-        if (!texman_vram_space_available(GFX_FLAME_ATLAS_SIZE) || !texman_texture_slot_available()) {
+        unsigned int atlasBytes = GFX_FLAME_ATLAS_SIZE;
+#ifdef TARGET_VITA
+        atlasBytes *= 4;
+#endif
+        if (!texman_vram_space_available(atlasBytes) || !texman_texture_slot_available()) {
             gfx_texture_cache_clear();
         }
         entry->textureId = gfx_rapi->new_texture();
@@ -4363,6 +4374,9 @@ static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
         rsp.lights_changed = false;
     }
 
+#ifdef TARGET_PSP
+    const uint8_t* effectAlpha = OotTexture_GetVertexAlpha(vertices, n_vertices);
+#endif
     for (size_t i = 0; i < n_vertices; i++, dest_index++) {
         const Vtx_t *v = &vertices[i].v;
         const Vtx_tn *vn = &vertices[i].n;
@@ -4448,7 +4462,11 @@ static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
         d->_w = w;
 
 #if !GFX_PSP_GE
+#ifdef TARGET_PSP
+        d->color.a = effectAlpha ? effectAlpha[i] : v->cn[3];
+#else
         d->color.a = v->cn[3];
+#endif
 #endif
     }
 
@@ -7167,7 +7185,11 @@ static bool gfx_s2dex_bg_prepare_texture(const uint8_t* source, uint32_t width, 
         return false;
     }
 
+#ifdef TARGET_VITA
+    uploadSize = ((uploadWidth + 7U) & ~7U) * uploadHeight * sizeof(uint32_t);
+#else
     uploadSize = uploadWidth * uploadHeight * sizeof(uint16_t);
+#endif
     if (!texman_vram_space_available(uploadSize) || !texman_texture_slot_available()) {
         gfx_texture_cache_clear();
     }

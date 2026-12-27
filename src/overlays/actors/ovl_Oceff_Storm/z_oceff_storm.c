@@ -7,6 +7,9 @@
 #include "z_oceff_storm.h"
 
 #include "gfx.h"
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+#include "oot_texture_animation.h"
+#endif
 #include "gfx_setupdl.h"
 #include "sys_matrix.h"
 #include "tex_len.h"
@@ -199,6 +202,9 @@ void OceffStorm_Draw(Actor* thisx, PlayState* play) {
                                                      32, 32, 1, scroll * 8, (0 - scroll) * 12, 32, 32));
     gSPDisplayList(POLY_XLU_DISP++, sCylinderModelDL);
 
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordVertexAlpha(sCylinderVtx, sizeof(sCylinderVtx) / sizeof(sCylinderVtx[0]));
+#endif
     CLOSE_DISPS(play->state.gfxCtx, "../z_oceff_storm.c", 512);
 
     OceffStorm_Draw2(&this->actor, play);

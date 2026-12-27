@@ -1,5 +1,3 @@
-/* vitaGL converts non-sampler glUniform1i/1iv values to floats.
- * Convert masks to integers in Cg only at the bitwise operation. */
 static const char* sVertexShader =
     "uniform float uThrough;\n"
     "uniform float4 uModel[4], uProj[4];\n"
@@ -72,8 +70,9 @@ static const char* sFragmentShader =
     "uniform sampler2D uTex;\n"
     "uniform float uTfx, uTcc;\n"
     "uniform float4 uEnvColor;\n"
-    "uniform float uAlphaCutoff;\n"
-    "float4 main(float4 vColor : COLOR0, float2 vUv : TEXCOORD0) : COLOR {\n"
+    "uniform float uAlphaCutoff; uniform float4 uBounds;\n"
+    "float4 main(float4 pixel : WPOS, float4 vColor : COLOR0, float2 vUv : TEXCOORD0) : COLOR {\n"
+    "    if (any(pixel.xy < uBounds.xy) || any(pixel.xy >= uBounds.zw)) discard;\n"
     "    float4 v = vColor;\n"
     "    float4 c = v;\n"
     "    if (uTexEnabled != 0) {\n"

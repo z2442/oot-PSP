@@ -337,6 +337,25 @@ s32 Skybox_CalculateFace128(SkyboxContext* skyboxCtx, Vtx* roomVtx, s32 roomVtxS
     // Cull the face if not within the viewing volume
     gSPCullDisplayList(skyboxCtx->gfx++, 0, 15);
 
+#ifdef TARGET_VITA
+    // Fast3D keeps the two layers in independent texture slots. Each can hold
+    // a full 128x32 CI8 strip. Adjacent quads share their boundary texel.
+    for (l = 0, vtxIdx = 0; l < 4; l++) {
+        // Side faces sample rows 0, 1, 1, 0. Keep the middle strip bound.
+        if (faceNum >= 4 || l != 2) {
+            ult = (faceNum < 4 && l == 3) ? 0 : 31 * l;
+            for (i = 0; i < 2; i++) {
+                gDPLoadMultiTile(skyboxCtx->gfx++, (u8*)skyboxCtx->staticSegments[i] + sSkybox128TexOffsets[faceNum],
+                                 i * 0x80, i, G_IM_FMT_CI, G_IM_SIZ_8b, 128, 0, 0, ult, 127, ult + 31, 0,
+                                 G_TX_WRAP, G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            }
+        }
+        for (m = 0; m < 4; m++, vtxIdx += 4) {
+            gSP1Quadrangle(skyboxCtx->gfx++, sSkybox128VtxIndices[vtxIdx + 1], sSkybox128VtxIndices[vtxIdx + 2],
+                           sSkybox128VtxIndices[vtxIdx + 3], sSkybox128VtxIndices[vtxIdx], 3);
+        }
+    }
+#else
     // Draw face, load the texture in several tiles to work around TMEM size limitations
     if (faceNum == 4 || faceNum == 5) {
         // top/bottom faces, 128x128 texture
@@ -390,6 +409,7 @@ s32 Skybox_CalculateFace128(SkyboxContext* skyboxCtx, Vtx* roomVtx, s32 roomVtxS
             }
         }
     }
+#endif
     gSPEndDisplayList(skyboxCtx->gfx++);
     return roomVtxStartIndex;
 }

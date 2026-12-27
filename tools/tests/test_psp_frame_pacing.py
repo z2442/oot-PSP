@@ -46,6 +46,9 @@ static int OotPspVideo_IsVSyncEnabled(void) { return vsync; }
 static int OotPspVideo_GetFrameRate(void) { return fps; }
 static int OotPspFrameInterpolation_HasSample(void) { return sample; }
 static void OotPspFrameInterpolation_SetFraction(float value) { fraction=value; }
+static void OotTexture_AnimateTextures(unsigned pass, unsigned passes) {
+    assert(fraction == (float)pass / passes);
+}
 #define M_AUDTASK 2
 #define NUM_SEGMENTS 16
 static uintptr_t gSegments[NUM_SEGMENTS];
@@ -112,14 +115,18 @@ int main(void) {
     task.list.t.type=2; submit(); assert(rendered==2 && completed==3); task.list.t.type=M_GFXTASK;
     // Over-budget rendering never accumulates debt or changes the update rate.
     reset(60,0,25000); submit(); submit();
-    assert(rendered==6 && completed==2 && fb.updateRate==3);
-    for (int i=0;i<6;i++) assert(renderTimes[i]==25000U*i);
+    assert(rendered==5 && completed==2 && fb.updateRate==3);
+    for (int i=0;i<5;i++) assert(renderTimes[i]==25000U*i);
+    assert(renderFractions[2]==1 && renderFractions[3]==2.0f/3 && renderFractions[4]==1);
+    vsync=1; reset(60,0,25000); submit(); submit();
+    assert(rendered==5 && completed==2 && renderFractions[4]==1);
+    vsync=0;
     // Signed timestamp deltas remain correct across the 32-bit timer wrap.
     reset(60,UINT32_MAX-10000,1000); u32 origin=now; submit(); submit();
     assert((u32)(renderTimes[5]-origin)==83333);
     // A HOME/menu stall rebases deadlines, without executing catch-up ticks.
     now+=1000000; int before=rendered; submit();
-    assert(rendered==before+3 && (u32)(renderTimes[before+1]-renderTimes[before])==16666);
+    assert(rendered==before+1 && renderFractions[before]==1);
     // Wake can cross the signed 32-bit comparison window. Reset the old
     // deadline explicitly so sleep never becomes a long pacing delay.
     now+=0x90000000U;before=rendered;u32 wakeTime=now;

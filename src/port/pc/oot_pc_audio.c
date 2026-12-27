@@ -122,7 +122,7 @@ static u32 OotPcAudio_Read(s16* out, u32 frames) {
 static void SDLCALL OotPcAudio_Callback(UNUSED void* userdata, Uint8* stream, int len) {
 #ifdef TARGET_VITA
     if (sOutputNeedsAffinity) {
-        OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_2);
+        OotVita_SetThreadCore(SCE_KERNEL_CPU_MASK_USER_1);
         sOutputNeedsAffinity = false;
     }
 #endif

@@ -10,6 +10,7 @@
 #include "oot_psp_renderer.h"
 #include "oot_pc_platform.h"
 #include "oot_pc_video.h"
+#include "oot_texture_animation.h"
 
 #include <string.h>
 
@@ -25,22 +26,30 @@ static u32 OotPcSched_GetUpdateRate(const OSScTask* task) {
     return 1;
 }
 
-/* Sleep until the next VI deadline. A late frame rebases the timeline
- * instead of running catch-up frames back to back. */
-static void OotPcSched_Pace(u32 updateRate) {
-    uint64_t now = OotPc_GetMicroseconds();
-    uint64_t frameUsec = (1000000ULL * updateRate) / OOT_PC_VI_RATE_HZ;
+/* Keep 60 Hz replay deadlines anchored to simulation time. A costly pass
+ * can consume the next interpolation slot, but the final pose of every
+ * game tick must always be rendered. Rebase after a long stall. */
+static int OotPcSched_Pace(u32 updateRate, u32 pass, u32 passes) {
+    const uint64_t now = OotPc_GetMicroseconds();
+    const uint64_t interval = (1000000ULL * updateRate) / (OOT_PC_VI_RATE_HZ * passes);
 
     if (!sPacingStarted) {
         sNextPresentUsec = now;
         sPacingStarted = true;
+    } else if (now > sNextPresentUsec + interval * passes) {
+        /* After a long load, resume on the current tick's final pose. */
+        sNextPresentUsec = now - interval * (passes - pass - 1);
     }
-    if (sNextPresentUsec > now) {
+    if (now < sNextPresentUsec) {
         OotPc_SleepMicroseconds(sNextPresentUsec - now);
-    } else {
+    } else if (passes == 1) {
         sNextPresentUsec = now;
+    } else if (pass + 1 < passes && now >= sNextPresentUsec + interval) {
+        sNextPresentUsec += interval;
+        return 0;
     }
-    sNextPresentUsec += frameUsec;
+    sNextPresentUsec += interval;
+    return 1;
 }
 
 /* As sched_psp.c: at 60 FPS a tick that lasts updateRate VI periods is
@@ -61,10 +70,11 @@ static void OotPcSched_ProcessGfxTask(OSScTask* task) {
     OotPspRenderer_SetTaskSegments(gSegments);
     OotPspFrameInterpolation_BindRender(interpolationCurrent, interpolationPrevious, interpolationValid);
     for (pass = 0; pass < passes; pass++) {
-        if (presents && !gOotPcOptions.noPacing) {
-            OotPcSched_Pace(updateRate / passes);
+        if (presents && !gOotPcOptions.noPacing && !OotPcSched_Pace(updateRate, pass, passes)) {
+            continue;
         }
         OotPspFrameInterpolation_SetFraction((float)(pass + 1) / (float)passes);
+        OotTexture_AnimateTextures(pass + 1, passes);
         OotPspRenderer_RenderTask(&task->list);
     }
     OotPspFrameInterpolation_SetFraction(1.0f);

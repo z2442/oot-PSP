@@ -7,6 +7,9 @@
 #include "z_oceff_wipe4.h"
 
 #include "gfx.h"
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+#include "oot_texture_animation.h"
+#endif
 #include "gfx_setupdl.h"
 #include "printf.h"
 #include "sys_matrix.h"
@@ -138,6 +141,9 @@ void OceffWipe4_Draw(Actor* thisx, PlayState* play) {
                                                      64, 1, scroll * (-1), scroll, 32, 32));
     gSPDisplayList(POLY_XLU_DISP++, &sMaterial2DL[11]);
 
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordVertexAlpha(sFrustumVtx, sizeof(sFrustumVtx) / sizeof(sFrustumVtx[0]));
+#endif
     CLOSE_DISPS(play->state.gfxCtx, "../z_oceff_wipe4.c", 344);
 }
 

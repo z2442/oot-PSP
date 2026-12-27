@@ -9,6 +9,7 @@
 #include "oot_psp_texture.h"
 #endif
 
+#include <SDL2/SDL_atomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -232,18 +233,59 @@ static OotPcLoadedRange sLoadedRanges[OOT_PC_LOADED_RANGE_COUNT];
 static size_t sLoadedRangeNext;
 static u32 sLoadedSerial = 1;
 
+/* Keep FIFO replacement order in sLoadedRanges, with a sorted index of
+ * live, non-overlapping ranges for Fast3D. Audio DMA can update the index
+ * while the render worker looks up textures. */
+static uint16_t sRangeOrder[OOT_PC_LOADED_RANGE_COUNT];
+static size_t sRangeCount;
+static SDL_SpinLock sRangeLock;
+
+/* First range whose exclusive end is beyond address. Caller holds the lock. */
+static size_t OotPc_FindRangeIndex(uintptr_t address) {
+    size_t lo = 0, hi = sRangeCount;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (sLoadedRanges[sRangeOrder[mid]].end <= address) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+static void OotPc_RemoveRanges(size_t first, size_t end) {
+    for (size_t i = first; i < end; i++) {
+        sLoadedRanges[sRangeOrder[i]].serial = 0;
+    }
+    memmove(sRangeOrder + first, sRangeOrder + end, (sRangeCount - end) * sizeof(*sRangeOrder));
+    sRangeCount -= end - first;
+}
+
 static void OotPc_RegisterLoadedRange(void* ram, size_t size) {
     const uintptr_t start = (uintptr_t)ram;
     const uintptr_t end = start + size;
-    OotPcLoadedRange* range;
-
-    for (size_t i = 0; i < OOT_PC_LOADED_RANGE_COUNT; i++) {
-        range = &sLoadedRanges[i];
-        if (range->serial != 0 && range->start < end && start < range->end) {
-            range->serial = 0;
-        }
+    if (end <= start) {
+        return;
     }
-    range = &sLoadedRanges[sLoadedRangeNext];
+
+    SDL_AtomicLock(&sRangeLock);
+    OotPcLoadedRange* range = &sLoadedRanges[sLoadedRangeNext];
+    if (range->serial != 0) {
+        size_t old = OotPc_FindRangeIndex(range->start);
+        OotPc_RemoveRanges(old, old + 1);
+    }
+    size_t first = OotPc_FindRangeIndex(start);
+    size_t last = first;
+    while (last < sRangeCount && sLoadedRanges[sRangeOrder[last]].start < end) {
+        last++;
+    }
+    if (last != first) {
+        OotPc_RemoveRanges(first, last);
+    }
+    memmove(sRangeOrder + first + 1, sRangeOrder + first, (sRangeCount - first) * sizeof(*sRangeOrder));
+    sRangeOrder[first] = sLoadedRangeNext;
+    sRangeCount++;
     sLoadedRangeNext = (sLoadedRangeNext + 1) % OOT_PC_LOADED_RANGE_COUNT;
     range->start = start;
     range->end = end;
@@ -251,6 +293,7 @@ static void OotPc_RegisterLoadedRange(void* ram, size_t size) {
     if (sLoadedSerial >= OOT_PC_IMAGE_SERIAL_BIT) {
         sLoadedSerial = 1;
     }
+    SDL_AtomicUnlock(&sRangeLock);
 }
 
 u32 OotPsp_GetExternalAssetRangeSerial(const void* ptr, size_t size) {
@@ -269,14 +312,17 @@ u32 OotPsp_GetExternalAssetRangeSerial(const void* ptr, size_t size) {
         }
         return 0;
     }
-    for (size_t i = 0; i < OOT_PC_LOADED_RANGE_COUNT; i++) {
-        const OotPcLoadedRange* range = &sLoadedRanges[i];
-
-        if (range->serial != 0 && start >= range->start && end <= range->end) {
-            return range->serial;
+    u32 serial = 0;
+    SDL_AtomicLock(&sRangeLock);
+    size_t index = OotPc_FindRangeIndex(start);
+    if (index < sRangeCount) {
+        const OotPcLoadedRange* range = &sLoadedRanges[sRangeOrder[index]];
+        if (start >= range->start && end <= range->end) {
+            serial = range->serial;
         }
     }
-    return 0;
+    SDL_AtomicUnlock(&sRangeLock);
+    return serial;
 }
 
 s32 OotPsp_AssetRead(void* ram, uintptr_t vrom, size_t size) {

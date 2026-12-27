@@ -346,7 +346,7 @@ static int OotPc_GameThread(UNUSED void* arg) {
 #endif
         } else if (!OotPcRenderer_CreateContext(sWindow)) {
 #ifdef TARGET_VITA
-            OotPc_Fatal("vitaGL initialization failed.");
+            OotPc_Fatal("GXM initialization failed.");
 #else
             OotPc_Fatal("OpenGL 3.3 is required. Update your graphics driver and try again.");
 #endif

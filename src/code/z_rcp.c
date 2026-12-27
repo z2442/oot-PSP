@@ -1,4 +1,7 @@
 #include "buffers.h"
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+#include "oot_texture_animation.h"
+#endif
 #include "gfx.h"
 #include "gfx_setupdl.h"
 #include "gfxalloc.h"
@@ -1411,6 +1414,9 @@ Gfx* Gfx_BranchTexScroll(Gfx** gfxP, u32 x, u32 y, s32 width, s32 height) {
     gDPTileSync(displayList);
     gDPSetTileSize(displayList + 1, G_TX_RENDERTILE, x, y, x + ((width - 1) << 2), y + ((height - 1) << 2));
     gSPEndDisplayList(displayList + 2);
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordScroll(displayList + 1, 4096);
+#endif
 
     return displayList;
 }
@@ -1432,6 +1438,9 @@ Gfx* Gfx_TexScroll(GraphicsContext* gfxCtx, u32 x, u32 y, s32 width, s32 height)
     gDPTileSync(displayList);
     gDPSetTileSize(displayList + 1, G_TX_RENDERTILE, x, y, x + ((width - 1) << 2), y + ((height - 1) << 2));
     gSPEndDisplayList(displayList + 2);
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordScroll(displayList + 1, 2048);
+#endif
 
     return displayList;
 }
@@ -1450,6 +1459,10 @@ Gfx* Gfx_TwoTexScroll(GraphicsContext* gfxCtx, s32 tile1, u32 x1, u32 y1, s32 wi
     gDPTileSync(displayList + 2);
     gDPSetTileSize(displayList + 3, tile2, x2, y2, x2 + ((width2 - 1) << 2), y2 + ((height2 - 1) << 2));
     gSPEndDisplayList(displayList + 4);
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordScroll(displayList + 1, 2048);
+    OotTexture_RecordScroll(displayList + 3, 2048);
+#endif
 
     return displayList;
 }
@@ -1469,6 +1482,10 @@ Gfx* Gfx_TwoTexScrollEnvColor(GraphicsContext* gfxCtx, s32 tile1, u32 x1, u32 y1
     gDPSetTileSize(displayList + 3, tile2, x2, y2, x2 + ((width2 - 1) << 2), y2 + ((height2 - 1) << 2));
     gDPSetEnvColor(displayList + 4, r, g, b, a);
     gSPEndDisplayList(displayList + 5);
+#if defined(TARGET_PC) || defined(TARGET_PSP)
+    OotTexture_RecordScroll(displayList + 1, 2048);
+    OotTexture_RecordScroll(displayList + 3, 2048);
+#endif
 
     return displayList;
 }

@@ -1,4 +1,4 @@
-/* Fast3D prepares a display list on core 2. The thread owning vitaGL
+/* Fast3D prepares a display list on core 2. The thread owning GXM
  * consumes batches in order and finishes the list before presentation. */
 #include "render_queue.h"
 #include "thread_affinity.h"
@@ -7,7 +7,8 @@
 
 extern void gfx_run_body(void* commands);
 
-enum { BLOCK_COUNT = 3, JOB_COUNT = 24, BLOCK_BYTES = 64 * 1024 };
+/* Include the upload header so a 128x128 RGBA texture can stay asynchronous. */
+enum { BLOCK_COUNT = 3, JOB_COUNT = 24, BLOCK_BYTES = 64 * 1024 + 16 };
 
 typedef struct {
     OotVitaRenderFn fn;
@@ -66,6 +67,27 @@ void* OotVitaRender_Reserve(OotVitaRenderFn fn, size_t bytes) {
     return data;
 }
 
+void* OotVitaRender_Last(OotVitaRenderFn fn) {
+    if (!sWriting || !sWriting->count) {
+        return NULL;
+    }
+    RenderJob* job = &sWriting->jobs[sWriting->count - 1];
+    return job->fn == fn ? job->data : NULL;
+}
+
+int OotVitaRender_GrowLast(size_t bytes) {
+    if (!sWriting || !sWriting->count || bytes > BLOCK_BYTES) {
+        return 0;
+    }
+    unsigned char* data = sWriting->jobs[sWriting->count - 1].data;
+    size_t end = (data - sWriting->payload) + ((bytes + 15) & ~(size_t)15);
+    if (end < sWriting->used || end > BLOCK_BYTES) {
+        return 0;
+    }
+    sWriting->used = end;
+    return 1;
+}
+
 void OotVitaRender_Call(OotVitaRenderFn fn, void* data) {
     if (!sWriting) {
         fn(data);
@@ -74,7 +96,7 @@ void OotVitaRender_Call(OotVitaRenderFn fn, void* data) {
     if (sWriting->count == JOB_COUNT) {
         Publish(false, false);
     }
-    /* The caller keeps its storage alive until the GL thread replies. */
+    /* The caller keeps its storage alive until the render thread replies. */
     sWriting->jobs[sWriting->count++] = (RenderJob){ fn, data };
     Publish(true, false);
 }

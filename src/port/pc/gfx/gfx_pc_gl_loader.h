@@ -4,10 +4,6 @@
 
 #include <stdbool.h>
 
-#ifdef TARGET_VITA
-#include <vitaGL.h>
-static inline bool PcGl_Load(void) { return true; }
-#else
 #define GL_GLEXT_PROTOTYPES 0
 #include <SDL2/SDL_opengl.h>
 
@@ -110,7 +106,5 @@ PC_GL_FUNCTIONS(PC_GL_DECLARE)
 
 /* Loads every entry point; reports the first one that is missing. */
 bool PcGl_Load(void);
-
-#endif
 
 #endif

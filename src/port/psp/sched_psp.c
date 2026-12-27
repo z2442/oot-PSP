@@ -6,6 +6,7 @@
 #include "oot_psp_renderer.h"
 #include "oot_psp_video.h"
 #include "oot_psp_frame_interpolation.h"
+#include "oot_texture_animation.h"
 #include "oot_psp_me_render.h"
 #include "segmented_address.h"
 
@@ -28,6 +29,7 @@
 static u32 sNextGfxPresentationUsec;
 static u32 sGfxPacingRemainder;
 static s32 sGfxPacingInitialized;
+static int sDisplayPaced;
 
 void SchedPsp_ResetGfxPacing(void) {
     sNextGfxPresentationUsec = 0;
@@ -119,76 +121,41 @@ static inline u32 SchedPsp_GetFrameUsec(u32 updateRate) {
 }
 
 
-/*
- * Pace a graphics presentation before rendering.
- *
- * IMPORTANT:
- *
- * There is intentionally NO catch-up behavior here.
- *
- * If a presentation starts early:
- *
- *     sleep until the expected VI deadline
- *
- * If a presentation starts late:
- *
- *     discard the missed deadline immediately
- *     restart pacing from "now"
- *
- * This prevents a slow frame from causing several subsequent frames to
- * run back-to-back at 100% CPU trying to catch up.
- */
-static void SchedPsp_PaceGfxTask(u32 updateRate) {
+/* Keep the simulation clock anchored across small overruns. Only skip
+ * expired intermediate passes. The last pose always reaches the display.
+ * With VSync the swap fence owns the wait, so never add a second sleep. */
+static int SchedPsp_PaceGfxTask(u32 updateRate, u32 pass, u32 passes, int displayPaced) {
     const u32 now = sceKernelGetSystemTimeLow();
-    const u32 frameUsec = SchedPsp_GetFrameUsec(updateRate);
-
-    /*
-     * The first presentation establishes our pacing timeline.
-     */
+    if (sDisplayPaced != displayPaced) {
+        SchedPsp_ResetGfxPacing();
+        sDisplayPaced = displayPaced;
+    }
+    const u32 interval = SchedPsp_GetFrameUsec(updateRate / passes);
     if (!sGfxPacingInitialized) {
         sNextGfxPresentationUsec = now;
         sGfxPacingInitialized = 1;
     }
-
-    {
-        const s32 waitUsec =
-            SchedPsp_TimeDiff(
-                sNextGfxPresentationUsec,
-                now);
-
-        if (waitUsec > 0) {
-            /*
-             * Presentation reached the scheduler early.
-             *
-             * Sleep only for the remaining amount of this VI.
-             */
-            sceKernelDelayThread((u32)waitUsec);
-        } else if (waitUsec < 0) {
-            /*
-             * Presentation missed its deadline.
-             *
-             * NO CATCH-UP.
-             *
-             * Throw away all accumulated pacing debt and begin the
-             * next interval relative to the current time.
-             */
+    s32 wait = SchedPsp_TimeDiff(sNextGfxPresentationUsec, now);
+    if (wait > 0) {
+        if (displayPaced) {
             sNextGfxPresentationUsec = now;
+        } else {
+            sceKernelDelayThread((u32)wait);
+        }
+    } else if (passes == 1) {
+        sNextGfxPresentationUsec = now;
+    } else if (wait <= -(s32)interval) {
+        if (wait < -(s32)(interval * passes)) {
+            sNextGfxPresentationUsec = now - (OOT_PSP_FRAME_BASE_USEC + 1) * (passes - pass - 1);
+        }
+        if (pass + 1 < passes) {
+            sNextGfxPresentationUsec += interval;
+            return 0;
         }
     }
-
-    /*
-     * Establish the target for the next presented frame.
-     *
-     * If we were on time, this advances the existing timeline.
-     *
-     * If we were late, sNextGfxPresentationUsec was reset to 'now',
-     * so the next target becomes:
-     *
-     *     now + frameUsec
-     */
-    sNextGfxPresentationUsec += frameUsec;
+    sNextGfxPresentationUsec += interval;
+    return 1;
 }
-
 
 /* The renderer resolves segments and interpolation history exactly as they
  * stood at submission, even while the next tick runs (ME rendering). */
@@ -205,8 +172,7 @@ static void SchedPsp_CaptureTaskState(OotPspMeRenderTaskState* state) {
 static void SchedPsp_ProcessGfxTask(OSScTask* task, const OotPspMeRenderTaskState* state) {
     const int presents = (task->flags & OS_SC_SWAPBUFFER) && task->framebuffer != NULL;
     const u32 updateRate = SchedPsp_GetUpdateRate(task);
-    /* Keep the original simulation interval. Only replay the immutable
-     * display list; game and draw callbacks must run once per tick. */
+    /* Replay graphics without repeating simulation or actor draw callbacks. */
     const u32 passes = presents && OotPspVideo_GetFrameRate() == 60 && state->interpolationValid ? updateRate : 1;
     /* The video worker retires the previous queued swap before queuing
      * another. Let that fence pace interpolated frames at the panel rate.
@@ -217,11 +183,9 @@ static void SchedPsp_ProcessGfxTask(OSScTask* task, const OotPspMeRenderTaskStat
     OotPspRenderer_SetTaskSegments(state->segments);
     OotPspFrameInterpolation_BindRender(state->interpolationCurrent, state->interpolationPrevious,
                                         state->interpolationValid);
-    if (displayPaced) {
-        SchedPsp_ResetGfxPacing();
-    }
     for (pass = 0; pass < passes; pass++) {
-        if (presents && !displayPaced) {
+        if (presents) {
+            int render;
 #if defined(OOTDEBUG)
             const u64 paceStartUsec = OotPspPerformance_Now();
 #endif
@@ -229,13 +193,17 @@ static void SchedPsp_ProcessGfxTask(OSScTask* task, const OotPspMeRenderTaskStat
              * own deadline. Overruns rebase without running catch-up ticks. */
             {
                 OOT_PSP_ZONE(OOT_PSP_ZONE_WAIT);
-                SchedPsp_PaceGfxTask(updateRate / passes);
+                render = SchedPsp_PaceGfxTask(updateRate, pass, passes, displayPaced);
             }
 #if defined(OOTDEBUG)
             OotPspPerformance_RecordPacing(OotPspPerformance_Now() - paceStartUsec);
 #endif
+            if (!render) {
+                continue;
+            }
         }
         OotPspFrameInterpolation_SetFraction((float)(pass + 1) / (float)passes);
+        OotTexture_AnimateTextures(pass + 1, passes);
         OotPspRenderer_RenderTask(&task->list);
     }
     OotPspFrameInterpolation_SetFraction(1.0f);

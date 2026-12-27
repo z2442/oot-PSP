@@ -3,7 +3,7 @@
  *
  * This mirrors gfx_scegu.c, the PSP backend: the interpreter emits the same
  * GE draws and state on both platforms, and gfx_pc_gu.c reproduces the GE
- * with OpenGL. PSP-only concerns (VRAM layout, display modes, the video
+ * with GXM or OpenGL. PSP-only concerns (VRAM layout, display modes, the video
  * thread, Media Engine hand-offs) are absent; framebuffer CPU access goes
  * through explicit read/write calls instead of uncached VRAM pointers.
  */
@@ -19,8 +19,11 @@
 #include "gfx_pc_gu.h"
 #ifdef TARGET_VITA
 #include "port/vita/render_queue.h"
-#endif
+#include "port/vita/texture_convert.h"
+#include "port/vita/gxm.h"
+#else
 #include "gfx_pc_gl_loader.h"
+#endif
 #include "gfx_cc.h"
 #include "gfx_fast3d.h"
 #include "gfx_psp_lighting.h"
@@ -44,17 +47,15 @@ static int sScreenHeight = 720;
 /* ------------------------------------------------------------------------ */
 /* Texture manager (PC equivalent of psp_texture_manager.c) */
 
-#define TEXMAN_MAX_TEXTURES 513
-/* Matches the PSP's slot limit; storage is GPU memory, so the byte budget is
- * far larger than EDRAM and cache flushes are correspondingly rarer. */
+#define TEXMAN_MAX_TEXTURES (GFX_TEXTURE_CACHE_CAPACITY + 1)
 #ifdef TARGET_VITA
-#define TEXMAN_PC_BUDGET_BYTES (12U * 1024U * 1024U)
+static const size_t sTextureBudget = GXM_CACHE_BYTES;
 #else
-#define TEXMAN_PC_BUDGET_BYTES (256U * 1024U * 1024U)
+static const size_t sTextureBudget = 256U * 1024U * 1024U;
 #endif
 
 typedef struct PcTexture {
-    GLuint name;
+    unsigned int name;
     int width;
     int height;
     unsigned int bytes;
@@ -70,7 +71,7 @@ static size_t sTextureConvertCapacity;
 static unsigned int texman_size_bytes(int width, int height, unsigned int type) {
 #ifdef TARGET_VITA
     /* Indexed and reversed packed formats expand to RGBA on this backend. */
-    return (unsigned int)(width * height * 4);
+    return ((width + 7) & ~7) * height * 4;
 #else
     switch (type) {
         case GU_PSM_T8:
@@ -86,17 +87,20 @@ static unsigned int texman_size_bytes(int width, int height, unsigned int type) 
 }
 
 void texman_clear(void) {
+#ifdef TARGET_VITA
+    OotVitaRender_Call(Gxm_ResetTextures, NULL);
+#endif
     sTextureCount = 0;
     sTextureBound = 0;
     sTextureBytesUsed = 0;
 }
 
 int gfx_vram_space_available(void) {
-    return sTextureBytesUsed + 32 * 1024 < TEXMAN_PC_BUDGET_BYTES;
+    return sTextureBytesUsed + 32 * 1024 < sTextureBudget;
 }
 
 int texman_vram_space_available(unsigned int size) {
-    return size != 0 && sTextureBytesUsed + size <= TEXMAN_PC_BUDGET_BYTES;
+    return size != 0 && sTextureBytesUsed + size <= sTextureBudget;
 }
 
 int texman_texture_slot_available(void) {
@@ -104,32 +108,22 @@ int texman_texture_slot_available(void) {
 }
 
 #ifdef TARGET_VITA
-/* Amortize the round trip to the GL thread during scene loads. */
-static void PcGl_CreateTextures(void* data) {
-    unsigned int first = *(unsigned int*)data;
-    GLuint names[16];
-    unsigned int count = TEXMAN_MAX_TEXTURES - first;
-
-    if (count > 16) {
-        count = 16;
-    }
-    glGenTextures(count, names);
-    for (unsigned int i = 0; i < count; i++) {
-        sTextures[first + i].name = names[i];
+static void PcGu_InitTextureCache(void) {
+    _Static_assert(GFX_TEXTURE_CACHE_CAPACITY == GXM_TEXTURE_SLOTS, "GXM slot count");
+    for (unsigned int i = 0; i < GFX_TEXTURE_CACHE_CAPACITY; i++) {
+        sTextures[i + 1].name = i + 1;
     }
 }
 
 typedef struct {
-    GLuint name;
+    unsigned int name;
     int width, height;
     const void* pixels;
-} PcGlUpload;
+} GxmUpload;
 
-static void PcGl_Upload(void* data) {
-    const PcGlUpload* upload = data;
-    glBindTexture(GL_TEXTURE_2D, upload->name);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, upload->width, upload->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, upload->pixels);
-    PcGu_InvalidateTextureBinding();
+static void PcGu_Upload(void* data) {
+    const GxmUpload* upload = data;
+    Gxm_Upload(upload->name, upload->width, upload->height, upload->pixels);
 }
 #endif
 
@@ -141,7 +135,9 @@ unsigned int texman_create(void) {
     sTextureCount++;
     if (sTextures[sTextureCount].name == 0) {
 #ifdef TARGET_VITA
-        OotVitaRender_Call(PcGl_CreateTextures, &sTextureCount);
+        sTextureCount--;
+        sTextureBound = 0;
+        return 0;
 #else
         glGenTextures(1, &sTextures[sTextureCount].name);
 #endif
@@ -167,17 +163,44 @@ void texman_invalidate_binding(void) {
 
 static void texman_upload_pc(int width, int height, unsigned int type, const void* buffer) {
     PcTexture* texture;
-    GLenum format = GL_RGBA;
-    GLenum dataType = GL_UNSIGNED_BYTE;
-    const void* pixels = buffer;
-
     if (sTextureBound == 0 || width <= 0 || height <= 0 || buffer == NULL) {
         return;
     }
     texture = &sTextures[sTextureBound];
 
+#ifdef TARGET_VITA
+    const size_t count = (size_t)width * height;
+    const size_t bytes = count * sizeof(uint32_t);
+    GxmUpload* upload = OotVitaRender_Reserve(PcGu_Upload, sizeof(*upload) + bytes);
+    const void* pixels = buffer;
+    if (type == GU_PSM_5551 || type == GU_PSM_4444 || type == GU_PSM_5650 || type == GU_PSM_T8) {
+        /* Convert straight into queue storage. Only oversized or synchronous
+         * uploads need the reusable scratch buffer. */
+        if (!upload && sTextureConvertCapacity < count) {
+            uint32_t* scratch = realloc(sTextureConvert, bytes);
+            if (!scratch) {
+                return;
+            }
+            sTextureConvert = scratch;
+            sTextureConvertCapacity = count;
+        }
+        uint32_t* dst = upload ? (uint32_t*)(upload + 1) : sTextureConvert;
+        OotVita_ConvertTexture(dst, buffer, count, type);
+        pixels = dst;
+    } else if (upload) {
+        pixels = memcpy(upload + 1, buffer, bytes);
+    }
+    if (upload) {
+        *upload = (GxmUpload){ texture->name, width, height, pixels };
+    } else {
+        GxmUpload local = { texture->name, width, height, pixels };
+        OotVitaRender_Call(PcGu_Upload, &local);
+    }
+#else
+    GLenum format = GL_RGBA;
+    GLenum dataType = GL_UNSIGNED_BYTE;
+    const void* pixels = buffer;
     switch (type) {
-#ifndef TARGET_VITA
         case GU_PSM_5551:
             dataType = GL_UNSIGNED_SHORT_1_5_5_5_REV;
             break;
@@ -188,11 +211,6 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
             format = GL_RGB;
             dataType = GL_UNSIGNED_SHORT_5_6_5_REV;
             break;
-#else
-        case GU_PSM_5551:
-        case GU_PSM_4444:
-        case GU_PSM_5650:
-#endif
         case GU_PSM_T8: {
             /* The PSP binds T8 textures with an intensity CLUT (I -> IIII). */
             const size_t count = (size_t)width * height;
@@ -207,26 +225,6 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
                 }
             }
             for (size_t i = 0; i < count; i++) {
-#ifdef TARGET_VITA
-                if (type != GU_PSM_T8) {
-                    uint16_t p;
-                    memcpy(&p, src + 2 * i, sizeof(p));
-                    if (type == GU_PSM_5551) {
-                        /* Fast3D already moved the one-bit alpha to bit 15.
-                         * Expand it separately from the five-bit color channels. */
-                        uint32_t rgb = (p & 31U) | ((p & 0x3E0U) << 3) | ((p & 0x7C00U) << 6);
-                        sTextureConvert[i] = (rgb << 3) | ((rgb >> 2) & 0x070707U) |
-                                             ((p & 0x8000U) ? 0xFF000000U : 0);
-                    } else if (type == GU_PSM_4444) {
-                        sTextureConvert[i] = ((p & 15) | ((p & 240) << 4) | ((p & 3840) << 8) |
-                                              ((uint32_t)(p & 61440) << 12)) * 17U;
-                    } else {
-                        sTextureConvert[i] = 0xff000000U | (p & 31) * 255 / 31 |
-                            (((p >> 5) & 63) * 255 / 63 << 8) | ((p >> 11) * 255 / 31 << 16);
-                    }
-                    continue;
-                }
-#endif
                 sTextureConvert[i] = src[i] * 0x01010101U;
             }
             pixels = sTextureConvert;
@@ -236,17 +234,6 @@ static void texman_upload_pc(int width, int height, unsigned int type, const voi
             break;
     }
 
-#ifdef TARGET_VITA
-    /* Vita converts every input to tightly packed RGBA before upload. */
-    size_t bytes = (size_t)width * height * 4;
-    PcGlUpload* upload = OotVitaRender_Reserve(PcGl_Upload, sizeof(*upload) + bytes);
-    if (upload) {
-        *upload = (PcGlUpload){ texture->name, width, height, memcpy(upload + 1, pixels, bytes) };
-    } else {
-        PcGlUpload local = { texture->name, width, height, pixels };
-        OotVitaRender_Call(PcGl_Upload, &local);
-    }
-#else
     glBindTexture(GL_TEXTURE_2D, texture->name);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, format, dataType, pixels);
     /* Uploads bind directly, bypassing the draw cache. The next draw must
@@ -834,7 +821,7 @@ static void* gfx_pc_arena_alloc(size_t bytes) {
 }
 
 void gfx_scegu_sync_texture_cache(void) {
-    /* GL owns texture storage; there is no shared VRAM to fence. */
+    /* Vita fences queued uploads at texman_clear. Desktop GL manages texture storage. */
 }
 
 static void gfx_pc_draw_triangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
@@ -1219,6 +1206,9 @@ static void gfx_pc_init(void) {
     int width;
     int height;
 
+#ifdef TARGET_VITA
+    PcGu_InitTextureCache();
+#endif
     PcGu_GetRenderSize(&width, &height);
     sScreenWidth = width;
     sScreenHeight = height;

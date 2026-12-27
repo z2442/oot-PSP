@@ -50,7 +50,53 @@ static SDL_Thread* SDL_CreateThreadWithStackSize(int (*fn)(void*), const char* n
 }
 """
 
+GFX = VITA.parent / "pc/gfx"
+gu = (GFX / "gfx_pc_gu.c").read_text()
 TEST = r"""
+#include <string.h>
+#include "gfx_pc_gu_constants.h"
+#define TARGET_VITA
+"""
+TEST += '#include "gfx_pc_gu_state.h"\n'
+TEST += gu[gu.index("#define PC_GU_VBO_VERTICES"):gu.index("#ifndef TARGET_VITA\nstatic GLuint sFramebuffer")]
+TEST += r"""
+static bool sUniformsDirty, sLightingDirty;
+static int draws, seen;
+static void PcGu_Draw(const PcGuState* state, const PcGuVertex* vertices, size_t count,
+                      bool through, bool uniformsDirty, bool lightingDirty) {
+    assert(pthread_equal(owner, pthread_self()));
+    assert(through == (seen >= 6));
+    assert(state->texture == (seen >= 12));
+    if (!failThread && seen == 0) {
+        assert(count == 6 && uniformsDirty && lightingDirty);
+    }
+    for (size_t i = 0; i < count; i++) {
+        assert(vertices[i].x == seen);
+        seen++;
+    }
+    draws++;
+}
+"""
+start = gu.index("#ifdef TARGET_VITA\ntypedef struct {", gu.index("static void PcGu_Draw("))
+TEST += gu[start:gu.index("void sceGuDrawArray(", start)]
+TEST += r"""
+static void upload(void* data) {
+    assert(seen == 9);
+}
+
+static void submitDraws(void) {
+    PcGuVertex triangle[3] = {0};
+    sState.texture = 0;
+    for (int i = 0; i < 1000; i++) {
+        if (i == 0) sUniformsDirty = true;
+        if (i == 1) sLightingDirty = true;
+        if (i == 3 && !OotVitaRender_Reserve(upload, 4)) OotVitaRender_Call(upload, NULL);
+        if (i == 4) sState.texture = 1;
+        for (int j = 0; j < 3; j++) triangle[j].x = i * 3 + j;
+        PcGu_Submit(triangle, 3, i >= 2);
+    }
+}
+
 static int sequence;
 typedef struct {
     int index, size;
@@ -69,6 +115,10 @@ static void consume(void* arg) {
 
 void gfx_run_body(void* data) {
     assert(!!pthread_equal(owner, pthread_self()) == failThread);
+    if (!data) {
+        submitDraws();
+        return;
+    }
     int count = *(int*)data;
     for (int i = 0; i < count; i++) {
         int len = (i % 123 == 0) ? BLOCK_BYTES + 1 : i % 1913;
@@ -101,6 +151,11 @@ int main(void) {
             OotVitaRender_Run(&count);
             assert(sequence == count);
         }
+        draws = seen = 0;
+        OotVitaRender_Run(NULL);
+        assert(seen == 3000);
+        /* Three initial runs, then 996 triangles spanning two blocks. */
+        assert(draws == (failThread ? 1000 : 5));
         OotVitaRender_Shutdown();
     }
 }
@@ -113,7 +168,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         exe = Path(tmp) / "queue"
         subprocess.run(
-            ["cc", "-std=c11", "-O2", "-pthread", f"-I{VITA}", "-x", "c", "-", "-o", exe],
+            ["cc", "-std=c11", "-O2", "-pthread", f"-I{VITA}", f"-I{GFX}", "-x", "c", "-", "-o", exe],
             input=source + TEST, text=True, check=True,
         )
         subprocess.run([exe], timeout=30, check=True)
