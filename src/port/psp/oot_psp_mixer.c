@@ -98,7 +98,7 @@ typedef struct {
     s16 adpcmTable[8][2][8];
     s16 filterScratch[OOT_PSP_DMEM_SIZE / sizeof(s16)];
     s32 filter2Count;
-    s16* filter2Lut;
+    const s16* filter2Lut;
     s32 filter2Valid;
     struct {
         s32 initialReverb;
@@ -1573,7 +1573,9 @@ void OotPspMixer_Filter(u8 flags, s32 countOrBuf, void* state) {
     }
 
     if (flags & A_INIT) {
-        memset(save, 0, 16 * sizeof(s16));
+        // Organ voices share the sequence's filter. Keep smoothing history private to each voice.
+        memset(save, 0, OOT_PSP_FILTER_TAP_COUNT * sizeof(s16));
+        memcpy(save + OOT_PSP_FILTER_TAP_COUNT, sMixer.filter2Lut, OOT_PSP_FILTER_TAP_COUNT * sizeof(s16));
     }
 
     for (i = 0; i < OOT_PSP_FILTER_TAP_COUNT; i++) {
@@ -1582,7 +1584,6 @@ void OotPspMixer_Filter(u8 flags, s32 countOrBuf, void* state) {
         history[i] = save[i];
         taps[i] = avg;
         save[OOT_PSP_FILTER_TAP_COUNT + i] = avg;
-        sMixer.filter2Lut[i] = avg;
     }
 
     input = DMEM_S16((u16)countOrBuf);

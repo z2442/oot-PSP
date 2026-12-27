@@ -787,7 +787,6 @@ static void OotPspAudioBackend_RecordMeWriteRange(void* address, u32 size) {
 
 static void OotPspAudioBackend_WritebackMeInputs(const Acmd* cmdList, s32 cmdCount, const void* privateOutput,
                                                  u32 privateOutputBytes) {
-    void* filterLut = NULL;
     s32 i;
 
     OotPspAudioBackend_ResetMeWriteRanges();
@@ -804,13 +803,8 @@ static void OotPspAudioBackend_WritebackMeInputs(const Acmd* cmdList, s32 cmdCou
                 break;
 
             case A_FILTER:
-                if (((w0 >> 16) & 0xFF) > 1) {
-                    filterLut = (void*)(uintptr_t)w1;
-                } else {
+                if (((w0 >> 16) & 0xFF) <= 1) {
                     OotPspAudioBackend_RecordMeWriteRange((void*)(uintptr_t)w1, sizeof(ADPCM_STATE));
-                    if (filterLut != NULL) {
-                        OotPspAudioBackend_RecordMeWriteRange(filterLut, 8 * sizeof(s16));
-                    }
                 }
                 break;
 
@@ -839,7 +833,6 @@ static void OotPspAudioBackend_WritebackMeInputs(const Acmd* cmdList, s32 cmdCou
 
 static void OotPspAudioBackend_MeInvalidateInputs(const Acmd* cmdList, s32 cmdCount, const void* privateOutput,
                                                   u32 privateOutputBytes) {
-    void* filterLut = NULL;
     s32 i;
 
     OotPspAudioBackend_MeInvalidateRange(cmdList, cmdCount * sizeof(Acmd));
@@ -858,13 +851,9 @@ static void OotPspAudioBackend_MeInvalidateInputs(const Acmd* cmdList, s32 cmdCo
 
             case A_FILTER:
                 if (((w0 >> 16) & 0xFF) > 1) {
-                    filterLut = (void*)(uintptr_t)w1;
-                    OotPspAudioBackend_MeInvalidateRange(filterLut, 8 * sizeof(s16));
+                    OotPspAudioBackend_MeInvalidateRange((void*)(uintptr_t)w1, FILTER_SIZE);
                 } else {
                     OotPspAudioBackend_MeInvalidateRange((void*)(uintptr_t)w1, sizeof(ADPCM_STATE));
-                    if (filterLut != NULL) {
-                        OotPspAudioBackend_MeInvalidateRange(filterLut, 8 * sizeof(s16));
-                    }
                 }
                 break;
 
@@ -905,7 +894,6 @@ static void OotPspAudioBackend_MeInvalidateInputs(const Acmd* cmdList, s32 cmdCo
 
 static void OotPspAudioBackend_MeWritebackOutputs(const Acmd* cmdList, s32 cmdCount, const void* privateOutput,
                                                   u32 privateOutputBytes) {
-    void* filterLut = NULL;
     s32 i;
 
     for (i = 0; i < cmdCount; i++) {
@@ -920,13 +908,8 @@ static void OotPspAudioBackend_MeWritebackOutputs(const Acmd* cmdList, s32 cmdCo
                 break;
 
             case A_FILTER:
-                if (((w0 >> 16) & 0xFF) > 1) {
-                    filterLut = (void*)(uintptr_t)w1;
-                } else {
+                if (((w0 >> 16) & 0xFF) <= 1) {
                     OotPspAudioBackend_MeWritebackRange((void*)(uintptr_t)w1, sizeof(ADPCM_STATE));
-                    if (filterLut != NULL) {
-                        OotPspAudioBackend_MeWritebackRange(filterLut, 8 * sizeof(s16));
-                    }
                 }
                 break;
 
@@ -948,7 +931,6 @@ static void OotPspAudioBackend_MeWritebackOutputs(const Acmd* cmdList, s32 cmdCo
 static void OotPspAudioBackend_InvalidateMeWritesFromCommands(const Acmd* cmdList, s32 cmdCount,
                                                               const void* privateOutput,
                                                               u32 privateOutputBytes) {
-    void* filterLut = NULL;
     s32 i;
 
     for (i = 0; i < cmdCount; i++) {
@@ -963,13 +945,8 @@ static void OotPspAudioBackend_InvalidateMeWritesFromCommands(const Acmd* cmdLis
                 break;
 
             case A_FILTER:
-                if (((w0 >> 16) & 0xFF) > 1) {
-                    filterLut = (void*)(uintptr_t)w1;
-                } else {
+                if (((w0 >> 16) & 0xFF) <= 1) {
                     OotPspAudioBackend_InvalidateRange((void*)(uintptr_t)w1, sizeof(ADPCM_STATE));
-                    if (filterLut != NULL) {
-                        OotPspAudioBackend_InvalidateRange(filterLut, 8 * sizeof(s16));
-                    }
                 }
                 break;
 

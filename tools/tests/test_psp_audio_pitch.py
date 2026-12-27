@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise PSP high-pitch synthesis against an independently decimated stream."""
+"""Exercise high-pitch synthesis and shared note filters in the port mixer."""
 from pathlib import Path
 import os
 import re
@@ -55,6 +55,7 @@ typedef struct { Sample* sample; f32 tuning; } TunedSample;
 #define DMEM_PSP_HIGH_PITCH 0x1000
 #define DMEM_COMPRESSED_ADPCM_DATA 0x940
 #define DMEM_COMB_TEMP 0x760
+#define OOT_PSP_FILTER_TAP_COUNT 8
 #define A_INIT 1
 #define A_CONTINUE 0
 #define A_LOOP 2
@@ -71,6 +72,9 @@ typedef struct { Sample* sample; f32 tuning; } TunedSample;
 #define HAAS_EFFECT_DELAY_RIGHT 2
 static struct {
     u16 in, out, nbytes;
+    s16 filterScratch[0x1000];
+    s32 filter2Count, filter2Valid;
+    const s16* filter2Lut;
     ADPCM_STATE* adpcmLoopState;
     union { u8 u8[0x2000]; s16 s16[0x1000]; } dmem;
 } sMixer;
@@ -124,8 +128,10 @@ actual_mixer = re.search(r"static s16 sResampleTable\[64\]\[4\] = \{.*?\n};", mi
 for name in ("OotPspMixer_Clamp16", "OotPspMixer_ResampleProduct", "OotPspMixer_ResampleSample",
              "OotPspMixer_ClearBuffer", "OotPspMixer_LoadBuffer", "OotPspMixer_SetBuffer",
              "OotPspMixer_Interl", "OotPspMixer_DMEMMove", "OotPspMixer_SetLoop",
-             "OotPspMixer_S8Dec", "OotPspMixer_Resample"):
+             "OotPspMixer_S8Dec", "OotPspMixer_Resample", "OotPspMixer_Filter"):
     actual_mixer += function(mixer, name)
+data = (ROOT / "src/audio/internal/data.c").read_text()
+actual_mixer += re.search(r"s16 gLowPassFilterData\[.*?\n};", data, re.S)[0] + "\n"
 actual = function(playback, "Audio_NoteSetResamplingRate")
 actual += function(synthesis, "AudioSynth_FinalResample")
 actual += function(synthesis, "AudioSynth_ProcessNote")
@@ -217,13 +223,41 @@ static void check_context(void) {
     }
     check_stream(4.104750f, 64000, 0, 192);
 }
+// Ganon's Tower shares one low-pass filter across organ voices.
+static void check_shared_filter(void) {
+    s16 taps[8];
+    s16 state[16];
+    s16* pcm = DMEM_S16(DMEM_TEMP);
+    for (int cutoff = 0; cutoff < 16; cutoff++) {
+        const s16* target = &gLowPassFilterData[8 * cutoff];
+        memcpy(taps, target, sizeof(taps));
+        for (int note = 0; note < 32; note++) {
+            for (int i = 0; i < 16; i++) pcm[i] = 8192;
+            OotPspMixer_Filter(2, 16 * sizeof(s16), taps);
+            OotPspMixer_Filter(A_INIT, DMEM_TEMP, state);
+        }
+        int gain = 0;
+        for (int i = 0; i < 8; i++) gain += target[i];
+        assert(pcm[15] == (8192 * gain + 0x4000) >> 15);
+        assert(memcmp(taps, target, sizeof(taps)) == 0);
+
+        // A room change should smooth the new cutoff only in the continuing note.
+        memcpy(taps, gLowPassFilterData, sizeof(taps));
+        OotPspMixer_Filter(2, 16 * sizeof(s16), taps);
+        OotPspMixer_Filter(A_CONTINUE, DMEM_TEMP, state);
+        assert(state[8 + 3] == (target[3] + gLowPassFilterData[3]) / 2);
+        assert(memcmp(taps, gLowPassFilterData, sizeof(taps)) == 0);
+    }
+}
+
 int main(void) {
+    check_shared_filter();
     for (unsigned i = 0; i < sizeof(samples); i++) samples[i] = (i * 73 + (i >> 3) * 19) % 255;
     for (int context = 0; context < 2; context++) {
         onMe = context;
         check_context();
     }
-    puts("PSP audio pitch: CPU/ME contexts, rate, continuous/looping PCM, and short-note checks passed");
+    puts("Port audio checks passed for shared filters, CPU/ME contexts, pitch, looping PCM and short notes");
     printf("%u checks\n", checks);
 }
 '''
