@@ -49,6 +49,10 @@ ActorProfile Bg_Relay_Objects_Profile = {
     /**/ BgRelayObjects_Draw,
 };
 
+#if PLATFORM_PSP || PLATFORM_PC
+static s32 sActiveSetpieces;
+#endif
+
 static InitChainEntry sInitChain[] = {
     ICHAIN_F32(gravity, 5, ICHAIN_CONTINUE),
     ICHAIN_VEC3F_DIV1000(scale, 100, ICHAIN_STOP),
@@ -60,6 +64,13 @@ void BgRelayObjects_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     CollisionHeader* colHeader = NULL;
 
+#if PLATFORM_PSP || PLATFORM_PC
+    // Statically linked overlays retain the spawn mask across scene loads.
+    if (sActiveSetpieces == 0) {
+        D_808A9508 = 0;
+    }
+    sActiveSetpieces++;
+#endif
     Actor_ProcessInitChain(thisx, sInitChain);
     this->switchFlag = PARAMS_GET_U(thisx->params, 0, 6);
     thisx->params = PARAMS_GET_U(thisx->params, 8, 8);
@@ -118,6 +129,12 @@ void BgRelayObjects_Init(Actor* thisx, PlayState* play) {
 void BgRelayObjects_Destroy(Actor* thisx, PlayState* play) {
     BgRelayObjects* this = (BgRelayObjects*)thisx;
 
+#if PLATFORM_PSP || PLATFORM_PC
+    if (thisx->init != NULL) {
+        return;
+    }
+    sActiveSetpieces--;
+#endif
     DynaPoly_DeleteBgActor(play, &play->colCtx.dyna, this->dyna.bgId);
     if ((this->dyna.actor.params == WINDMILL_ROTATING_GEAR) && (gSaveContext.save.cutsceneIndex < CS_INDEX_0)) {
         CLEAR_EVENTCHKINF(EVENTCHKINF_65);

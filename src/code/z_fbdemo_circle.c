@@ -5,6 +5,12 @@
 #include "sfx.h"
 #include "tex_len.h"
 #include "transition.h"
+#if PLATFORM_PSP || PLATFORM_PC
+#include "gfx_fast3d.h"
+#endif
+#if PLATFORM_PSP
+#include "oot_psp_video.h"
+#endif
 
 typedef enum TransitionCircleDirection {
     /* 0 */ TRANS_CIRCLE_DIR_IN,
@@ -157,6 +163,19 @@ void TransitionCircle_Draw(void* thisx, Gfx** gfxP) {
     f32 rot = 0.0f;
     f32 scale = 14.8f;
 
+#if PLATFORM_PSP || PLATFORM_PC
+    // Fit the mask to the wider viewport while keeping the iris circular.
+    f32 aspect = gfx_current_dimensions.aspect_ratio;
+
+#if PLATFORM_PSP
+    if (OotPspVideo_IsStretchActive()) {
+        aspect = 4.0f / 3.0f;
+    }
+#endif
+    if (aspect > (4.0f / 3.0f)) {
+        scale *= aspect / (4.0f / 3.0f);
+    }
+#endif
     modelView = this->modelView[this->frame];
 
     this->frame ^= 1;
