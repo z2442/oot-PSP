@@ -23,7 +23,22 @@ the codebase can drastically change at any time. Also note that some parts of th
 'shiftable' yet, so modifying them could be difficult at this point.
 ```
 
-This is a WIP **decompilation** of ***The Legend of Zelda: Ocarina of Time***. The purpose of the project is to recreate a source code base for the game from scratch, using information found inside the game along with static and/or dynamic analysis. **It is not producing a PC port.** For more information you can get in touch with the team on our [Discord server][discord].
+This is a WIP **decompilation** of ***The Legend of Zelda: Ocarina of Time***. The purpose of the project is to recreate a source code base for the game from scratch, using information found inside the game along with static and/or dynamic analysis. For more information you can get in touch with the team on our [Discord server][discord].
+
+## Port builds
+
+The [Port builds workflow](.github/workflows/psp-build.yml) builds NTSC 1.0 (US)
+without a ROM on pushes, pull requests and manual runs. Each successful job
+uploads a separate artifact for 30 days. When all four packages pass verification
+on the default branch, pushes and manual runs update the
+[latest prerelease](https://github.com/z2442/oot-PSP/releases/tag/latest) together.
+
+| Platform | Download | Setup |
+| --- | --- | --- |
+| Windows x64 | `oot-windows-ntsc-1.0.zip` | Extract and put your ROM at `data/baserom.z64` beside `oot-pc.exe`. |
+| macOS on Apple Silicon | `oot-macos-ntsc-1.0.zip` | Run `brew install sdl2-compat jpeg-turbo` and use the [desktop ROM layout](docs/pc-port.md#native-macos-build). |
+| PS Vita (experimental) | `oot-vita-ntsc-1.0.vpk` | Follow the [Vita setup guide](docs/vita-port.md#install-and-test). |
+| PSP | `oot-psp-ntsc-1.0.zip` | Follow the [PSP instructions](#psp-builds) below. |
 
 ## PSP builds
 
@@ -36,21 +51,14 @@ Review findings, host-test requirements, and unresolved license issues are
 recorded in [docs/psp-port-audit.md](docs/psp-port-audit.md). Treat the license
 items there as blockers before redistributing a build.
 
-The [PSP build workflow](.github/workflows/psp-build.yml) runs `./psp.sh` for
-NTSC 1.0 (US) on pushes, pull requests, and manual **Run workflow** requests.
-It uses the pinned PSPDEV `v20261001` toolchain and the Media Engine library
+The PSP job runs `./psp.sh`. It uses the pinned PSPDEV `v20261001` toolchain and the Media Engine library
 revision `f153f0de12d42377b4f7ecec7e328dd2f0e825bb` required by the VME audio
 mixer. Both downloads are verified with SHA-256 checksums. It builds without
 a ROM or an extraction tree. CI also installs the host MIPS binutils required
 by the Makefile's tool checks.
 
-Successful default-branch builds update the [latest PSP prerelease](https://github.com/z2442/oot-PSP/releases/tag/latest),
-replacing its ZIP and moving the `latest` tag to the built commit. Manual runs
-on the default branch publish there too. Pull requests and other branches
-only upload build artifacts.
-
-Download `oot-psp-ntsc-1.0.zip` from that release. For individual workflow runs,
-download `oot-psp-build` from **Artifacts** under **Actions > PSP build** and
+Download `oot-psp-ntsc-1.0.zip` from the prerelease. For individual workflow runs,
+download `oot-psp-build` from **Artifacts** under **Actions > Port builds** and
 extract it to get `oot-psp-ntsc-1.0.zip`. Extract the installable ZIP and copy `OOT_PSP` into
 `PSP/GAME` on your memory stick. The ZIP includes `EBOOT.PBP`,
 `Plugins/dvemgr.prx`, an empty `data` folder, and installation instructions.

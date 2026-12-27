@@ -1,4 +1,4 @@
-name: PSP build
+name: Port builds
 
 on:
   push:
@@ -91,9 +91,73 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  ports:
+    name: Build and package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: ubuntu-24.04
+          - platform: macos
+            runner: macos-15
+          - platform: vita
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Python build dependency
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python3 -m pip install 'PyYAML>=6.0.1,<7.0.0'
+
+      - name: Cross-compile for Windows x86-64
+        if: matrix.platform == 'windows'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-mingw-w64-x86-64 cmake
+          tools/pc/fetch_deps.sh
+          make -j"$(nproc)" pc-port PC_PORT_TARGET=windows VERSION=ntsc-1.0 REGION=US
+          cd build/pc-port/ntsc-1.0
+          x86_64-w64-mingw32-strip --strip-debug oot-pc.exe
+          mkdir -p data
+          python3 -m zipfile -c ../../oot-windows-ntsc-1.0.zip oot-pc.exe data/
+
+      - name: Build for macOS on Apple Silicon
+        if: matrix.platform == 'macos'
+        run: |
+          brew install make pkg-config sdl2-compat jpeg-turbo
+          gmake -j"$(sysctl -n hw.logicalcpu)" pc-port PC_PORT_TARGET=macos VERSION=ntsc-1.0 REGION=US
+          cd build/pc-port-macos/ntsc-1.0
+          mkdir -p data
+          python3 -m zipfile -c ../../oot-macos-ntsc-1.0.zip oot-pc data/
+
+      - name: Cross-compile for PS Vita
+        if: matrix.platform == 'vita'
+        run: |
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          bash .github/ci/install-vita.sh
+          make -j"$(nproc)" vita-port VERSION=ntsc-1.0 REGION=US
+          cp build/vita-port/ntsc-1.0/oot-vita.vpk build/oot-vita-ntsc-1.0.vpk
+
+      - name: Upload installable archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: oot-${{ matrix.platform }}-build
+          path: build/oot-${{ matrix.platform }}-ntsc-1.0.*
+          archive: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
   release:
-    name: Publish latest PSP build
-    needs: build
+    name: Publish latest port builds
+    needs: [build, ports]
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -104,14 +168,17 @@ jobs:
       - name: Download installable archive
         uses: actions/download-artifact@v7
         with:
-          name: oot-psp-build
+          pattern: oot-*-build
+          merge-multiple: true
           path: release
 
       - name: Verify release archive
         shell: bash
         run: |
-          test -s release/oot-psp-ntsc-1.0.zip
-          python3 -m zipfile -t release/oot-psp-ntsc-1.0.zip
+          cd release
+          for package in oot-{psp,windows,macos}-ntsc-1.0.zip oot-vita-ntsc-1.0.vpk; do
+            unzip -tq "$package"
+          done
 
       - name: Move latest tag to the built commit
         id: latest
@@ -153,14 +220,21 @@ jobs:
           name: oot-PSP
           prerelease: true
           target_commitish: ${{ github.sha }}
-          files: release/oot-psp-ntsc-1.0.zip
+          files: |
+            release/oot-psp-ntsc-1.0.zip
+            release/oot-windows-ntsc-1.0.zip
+            release/oot-macos-ntsc-1.0.zip
+            release/oot-vita-ntsc-1.0.vpk
           overwrite_files: true
           fail_on_unmatched_files: true
           body: |
-            Automated PSP build from the latest `${{ github.event.repository.default_branch }}` branch.
+            Automated NTSC 1.0 builds from the latest `${{ github.event.repository.default_branch }}` branch.
 
             Commit: ${{ github.sha }}
             Build: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-            Extract the ZIP and copy `OOT_PSP` into `PSP/GAME` on your memory stick.
-            See `OOT_PSP/README.txt` for installation instructions. A ROM is not included.
+            Supply your own big-endian NTSC 1.0 ROM. No ROM is included.
+
+            * **PSP** — Copy `OOT_PSP` into `PSP/GAME` and follow `OOT_PSP/README.txt`.
+            * **Windows x64 and macOS (Apple Silicon)** — Extract the ZIP and put `data/baserom.z64` beside the executable. On macOS, run `brew install sdl2-compat jpeg-turbo` first.
+            * **PS Vita (experimental)** — Follow the [Vita installation guide](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/vita-port.md#install-and-test) for the shader compiler, VPK and ROM setup.
