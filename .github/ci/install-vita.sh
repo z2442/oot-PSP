@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-snapshot=sdk-vita_softfp-snapshot-20261225.1040.1
+# The prebuilt Vita libraries use the hard-float ABI. Avoid the vita_softfp snapshots.
+snapshot=sdk-snapshot-20261226.1046.1
 checksums="$(dirname "$0")/vita.sha256"
 downloads=$(mktemp -d)
 mkdir -p "${VITASDK:?}"
