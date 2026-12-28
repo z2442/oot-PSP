@@ -611,6 +611,10 @@ static bool dropped_frame;
 static const struct RGBA white_color = {0xff, 0xff, 0xff, 0xff};
 static OotPspHudAnchor sHudAnchor;
 static bool sHudViewportFullscreen = true;
+#if defined(TARGET_PSP)
+extern bool gfx_scegu_uses_full_display(void);
+static bool sFullDisplay;
+#endif
 static bool sStretchWorld;
 static float sNdcAspectScale = 1.0f;
 static float sWidescreenMarginPixels;
@@ -4643,6 +4647,20 @@ static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
     return true;
 }
 
+#if defined(TARGET_PSP)
+/* A full N64 viewport can still be a centered JPEG room or a pillarboxed
+ * image. Only let the GE handle overhangs at the physical display edges. */
+static inline bool gfx_can_use_guard_band(const struct XYWidthHeight* viewport,
+                                          const struct XYWidthHeight* scissor) {
+    /* Depthless skybox tiles share edges. Mixing clipped and unclipped
+     * triangles can make the GE round those edges to different pixels. */
+    return (rsp.geometry_mode & G_ZBUFFER) && sFullDisplay && viewport->x == 0 && viewport->y == 0 &&
+           viewport->width == gfx_current_dimensions.width && viewport->height == gfx_current_dimensions.height &&
+           scissor->x == 0 && scissor->y == 0 && scissor->width == viewport->width &&
+           scissor->height == viewport->height && sClipProjection[2][3] != 0.0f;
+}
+#endif
+
 static bool gfx_sp_cull_display_list(uint32_t firstVertex, uint32_t lastVertex) {
     uint8_t commonClipPlanes = CLIP_TEST_FLAGS;
 
@@ -5014,16 +5032,21 @@ static void gfx_sp_triangles(uint32_t packed0, uint32_t packed1, uint8_t triangl
             // The whole triangle lies outside the visible area
             continue;
         }
+        bool needsClip = (clip_flags & CLIP_TEST_FLAGS) != 0;
+#if defined(TARGET_PSP)
+        if (needsClip && !(clip_flags & (Z_POS | Z_NEG)) && gfx_can_use_guard_band(&rdp.viewport, &rdp.scissor) &&
+            fabsf(v1->_x) <= 2 * v1->_w && fabsf(v1->_y) <= 2 * v1->_w &&
+            fabsf(v2->_x) <= 2 * v2->_w && fabsf(v2->_y) <= 2 * v2->_w &&
+            fabsf(v3->_x) <= 2 * v3->_w && fabsf(v3->_y) <= 2 * v3->_w) {
+            needsClip = false;
+        }
+#endif
         const uint32_t cull_mode = rsp.geometry_mode & G_CULL_BOTH;
 #if GFX_PSP_GE
         if (cull_mode != 0) {
             float cross;
 
-#if defined(TARGET_PSP)
-            if (!(clip_flags & (Z_POS | Z_NEG))) {
-#else
-            if (clip_flags == 0) {
-#endif
+            if (!needsClip) {
                 /* Vertices inside the depth range have nonnegative W. The homogeneous
                  * winding test avoids three divides on the common path.  The VFPU
                  * evaluates both projected edge vectors in parallel. */
@@ -5087,17 +5110,6 @@ static void gfx_sp_triangles(uint32_t packed0, uint32_t packed1, uint8_t triangl
     struct LoadedVertex **clipped_vertices = v_arr;
     size_t clipped_vertices_num = 3;
     /* A triangle clipped against six planes can become a nine-vertex polygon. */
-    bool needsClip = (clip_flags & CLIP_TEST_FLAGS) != 0;
-#if defined(TARGET_PSP)
-    /* The GE scissor handles small X/Y overhangs. Keep the software
-     * clipper for depth crossings and vertices outside the guard band. */
-    if (needsClip && !(clip_flags & (Z_POS | Z_NEG)) && sHudViewportFullscreen &&
-        fabsf(v1->_x) <= 2 * v1->_w && fabsf(v1->_y) <= 2 * v1->_w &&
-        fabsf(v2->_x) <= 2 * v2->_w && fabsf(v2->_y) <= 2 * v2->_w &&
-        fabsf(v3->_x) <= 2 * v3->_w && fabsf(v3->_y) <= 2 * v3->_w) {
-        needsClip = false;
-    }
-#endif
     if (needsClip) {
         {
             OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_CLIP);
@@ -8471,6 +8483,9 @@ void gfx_run(Gfx *commands) {
     }
     dropped_frame = false;
     gfx_rapi->start_frame();
+#if defined(TARGET_PSP)
+    sFullDisplay = gfx_scegu_uses_full_display();
+#endif
     /* The GU backend invalidates its texture binding at frame start because callback rendering may have changed
      * it. Mirror that here so the first material rebinds once, while later materials can use the cross-draw
      * binding cache. */
@@ -8538,6 +8553,9 @@ void gfx_render_callback_frame(void (*draw_callback)(void *arg), void *arg) {
 
     dropped_frame = false;
     gfx_rapi->start_frame();
+#if defined(TARGET_PSP)
+    sFullDisplay = gfx_scegu_uses_full_display();
+#endif
     sUploadedProjectionValid = false;
 
     if (draw_callback != NULL) {

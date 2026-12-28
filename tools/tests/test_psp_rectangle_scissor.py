@@ -51,6 +51,8 @@ static struct { uint32_t geometry_mode; struct VertexColor loaded_vertices_2D[2]
 static struct XYWidthHeight drawn_scissor,drawn_viewport;
 static int scissor_calls;
 static int sScissorBounds[4];
+static bool sFullDisplay;
+static float sClipProjection[4][4];
 static float hudOffset,aspectScale=1;
 static struct VertexColor rectangle[2];
 static void sceGuViewport(int x,int y,int w,int h) { (void)x;(void)y;(void)w;(void)h; }
@@ -66,6 +68,45 @@ static void gfx_sp_tri1_2d(int a,int b,int c) {
 }
 '''
 tests = r'''
+#define TARGET_PSP 1
+#define Z_POS 2
+#define Z_NEG 1
+#define CLIP_TEST_FLAGS 63
+struct Corner { float _x,_y,_w; };
+static bool needs_side_clip(struct Corner* v1,struct Corner* v2,struct Corner* v3) {
+    const uint32_t clip_flags=16; // X_NEG
+''' + section(interpreter, "        bool needsClip =", "        const uint32_t cull_mode =") + r'''
+    return needsClip;
+}
+static void check_guard_band(void) {
+    // The game calls both of these full viewports. Only one fills the LCD.
+    SCR_WIDTH=480; SCR_HEIGHT=272;
+    sClipProjection[2][3]=-1;
+    rsp.geometry_mode=G_ZBUFFER;
+    struct XYWidthHeight room={0,0,320,240},lcd={0,0,480,272},bars={0,36,480,200};
+    gfx_current_dimensions.width=320;gfx_current_dimensions.height=240;
+    sFullDisplay=gfx_scegu_uses_full_display();
+    assert(!gfx_can_use_guard_band(&room,&room));
+    gfx_current_dimensions.width=480;gfx_current_dimensions.height=272;
+    sFullDisplay=gfx_scegu_uses_full_display();
+    assert(gfx_can_use_guard_band(&lcd,&lcd));
+    assert(!gfx_can_use_guard_band(&lcd,&bars));
+    assert(!gfx_can_use_guard_band(&room,&lcd));
+    // Two adjacent triangles share an edge crossing the right plane. Only
+    // one has a third corner beyond the guard band. Skybox SETUPDL_40
+    // disables depth and must clip that shared edge identically on both.
+    rdp.viewport=rdp.scissor=lcd;
+    struct Corner a={0.8f,0,1},b={1.3f,0.5f,1},c={0.6f,0.8f,1},d={2.2f,-0.5f,1};
+    assert(!needs_side_clip(&a,&b,&c));
+    assert(needs_side_clip(&b,&a,&d));
+    rsp.geometry_mode=0;
+    assert(needs_side_clip(&a,&b,&c));
+    assert(needs_side_clip(&b,&a,&d));
+    rsp.geometry_mode=G_ZBUFFER;
+    sClipProjection[2][3]=0;
+    assert(!gfx_can_use_guard_band(&lcd,&lcd));
+}
+
 static void check_letterbox(unsigned width, unsigned height) {
     struct XYWidthHeight viewport={10,20,300,200};
     struct XYWidthHeight full={0,0,width,height};
@@ -101,6 +142,7 @@ static void check_letterbox(unsigned width, unsigned height) {
 }
 
 int main(void) {
+    check_guard_band();
     // The gameplay minimap and its markers share the same right-anchored
     // scale as HUD buttons across LCD/TV and both aspect settings.
     const unsigned widths[]={362,480,640,720,320},heights[]={272,272,480,480,240};
@@ -135,7 +177,8 @@ with tempfile.TemporaryDirectory(prefix="oot-rectangle-scissor-") as directory:
         preamble
         + section(interpreter, "static int gfx_screen_edge_y(", "static void gfx_dp_set_texture_image(")
         + section(interpreter, "static void gfx_draw_rectangle(", "#if GFX_PSP_GE\ntypedef struct GfxRectAxisSegment")
-        + section(backend, "static void gfx_scegu_set_viewport(", "static void gfx_scegu_set_use_alpha(")
+        + section(interpreter, "static inline bool gfx_can_use_guard_band(", "#endif")
+        + section(backend, "bool gfx_scegu_uses_full_display(", "static void gfx_scegu_set_use_alpha(")
         + tests
     )
     subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",

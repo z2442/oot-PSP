@@ -228,6 +228,17 @@ void OotPspFrameInterpolation_ForgetIdentity(const void* identity) {
     }
 }
 
+static int FindMatrix(const FrameHistory* history, const void* address) {
+    int index;
+    for (index = history->addresses[Hash(address, NULL)]; index != NO_INDEX;
+         index = history->matrices[index].addressNext) {
+        if (history->matrices[index].address == address) {
+            return index;
+        }
+    }
+    return NO_INDEX;
+}
+
 void OotPspFrameInterpolation_Record(const void* address, const float value[4][4], const void* site) {
     FrameHistory* current = &sHistory[sCurrent];
     MatrixRecord* record;
@@ -238,18 +249,14 @@ void OotPspFrameInterpolation_Record(const void* address, const float value[4][4
         return;
     }
     address = MatrixAddress(address);
-    bucket = Hash(address, NULL);
-    for (index = current->addresses[bucket]; index != NO_INDEX; index = current->matrices[index].addressNext) {
-        if (current->matrices[index].address == address) {
-            break;
-        }
-    }
+    index = FindMatrix(current, address);
     if (index == NO_INDEX) {
         if (current->count == MATRIX_CAPACITY) {
             /* Overflow invalidates the whole sample, including its history. */
             sRecording = 0;
             return;
         }
+        bucket = Hash(address, NULL);
         index = current->count++;
         current->matrices[index].addressNext = current->addresses[bucket];
         current->addresses[bucket] = index;
@@ -260,6 +267,20 @@ void OotPspFrameInterpolation_Record(const void* address, const float value[4][4
     record->site = site;
     record->groupNext = record->previous = NO_INDEX;
     memcpy(record->value, value, sizeof(record->value));
+}
+
+/* A distinct site keeps the string separate from other player attachments
+ * even when the number of matrices emitted by the player changes. */
+static char sWeaponStringSite;
+
+void OotPspFrameInterpolation_MarkWeaponString(const void* address) {
+    FrameHistory* current = &sHistory[sCurrent];
+    if (sRecording && sWorldScope) {
+        int index = FindMatrix(current, MatrixAddress(address));
+        if (index != NO_INDEX) {
+            current->matrices[index].site = &sWeaponStringSite;
+        }
+    }
 }
 
 static int FindGroup(FrameHistory* history, const void* identity, const void* site) {
@@ -335,7 +356,7 @@ void OotPspFrameInterpolation_SetFraction(float fraction) {
     sFraction = fraction >= 0.0f && fraction <= 1.0f ? fraction : 1.0f;
 }
 
-static int CanBlend(const float a[4][4], const float b[4][4]) {
+static int CanBlend(const float a[4][4], const float b[4][4], int weaponString) {
     float distance = 0.0f;
     int row, column;
     for (row = 0; row < 4; row++) {
@@ -356,6 +377,11 @@ static int CanBlend(const float a[4][4], const float b[4][4]) {
      * skeleton through a singular transform halfway through the interval. */
     for (row = 0; row < 3; row++) {
         float dot = 0.0f, aa = 0.0f, bb = 0.0f;
+        /* The string spring deliberately passes through zero
+         * and reverses local Y. The other axes still track the hand. */
+        if (weaponString && row == 1) {
+            continue;
+        }
         for (column = 0; column < 3; column++) {
             dot += a[row][column] * b[row][column];
             aa += a[row][column] * a[row][column];
@@ -390,17 +416,12 @@ void OotPspFrameInterpolation_Resolve(const void* address, float value[4][4]) {
         return;
     }
     address = MatrixAddress(address);
-    for (index = current->addresses[Hash(address, NULL)]; index != NO_INDEX;
-         index = current->matrices[index].addressNext) {
-        if (current->matrices[index].address == address) {
-            break;
-        }
-    }
+    index = FindMatrix(current, address);
     if (index == NO_INDEX || current->matrices[index].previous == NO_INDEX) {
         return;
     }
     previous = sHistory[sRenderPrevious].matrices[current->matrices[index].previous].value;
-    if (!CanBlend(previous, value)) {
+    if (!CanBlend(previous, value, current->matrices[index].site == &sWeaponStringSite)) {
         return;
     }
     for (row = 0; row < 4; row++) {

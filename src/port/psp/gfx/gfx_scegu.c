@@ -1747,6 +1747,11 @@ static void gfx_scegu_set_depth_bias(unsigned int bias) {
     }
 }
 
+bool gfx_scegu_uses_full_display(void) {
+    return gfx_current_dimensions.width == (uint32_t)SCR_WIDTH &&
+           gfx_current_dimensions.height == (uint32_t)SCR_HEIGHT;
+}
+
 static void gfx_scegu_set_viewport(int x, int y, int width, int height) {
     int originX = (SCR_WIDTH - (int)gfx_current_dimensions.width) / 2;
     int originY = (SCR_HEIGHT - (int)gfx_current_dimensions.height) / 2;

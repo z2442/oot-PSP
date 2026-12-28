@@ -11,6 +11,7 @@ void OotPspFrameInterpolation_SetWorldScope(int enabled);
 void OotPspFrameInterpolation_SetIdentity(const void* identity);
 void OotPspFrameInterpolation_ForgetIdentity(const void* identity);
 void OotPspFrameInterpolation_Record(const void* address, const float value[4][4], const void* site);
+void OotPspFrameInterpolation_MarkWeaponString(const void* address);
 void OotPspFrameInterpolation_End(void);
 void OotPspFrameInterpolation_SetFraction(float fraction);
 /* Graphics tasks resolve against the sample pair recorded when they were

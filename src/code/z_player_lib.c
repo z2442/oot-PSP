@@ -10,6 +10,9 @@
 #include "effect.h"
 #include "play_state.h"
 #include "player.h"
+#if PLATFORM_PSP
+#include "oot_psp_frame_interpolation.h"
+#endif
 #include "save.h"
 #include "skin_matrix.h"
 
@@ -1793,7 +1796,13 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
                 Matrix_RotateZ(this->unk_858 * -0.2f, MTXMODE_APPLY);
             }
 
+#if PLATFORM_PSP
+            Mtx* stringMtx = MATRIX_FINALIZE(play->state.gfxCtx, "../z_player_lib.c", 2804);
+            OotPspFrameInterpolation_MarkWeaponString(stringMtx);
+            gSPMatrix(POLY_XLU_DISP++, stringMtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+#else
             MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx, "../z_player_lib.c", 2804);
+#endif
             gSPDisplayList(POLY_XLU_DISP++, stringData->dList);
 
             Matrix_Pop();

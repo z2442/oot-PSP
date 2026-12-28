@@ -1641,11 +1641,20 @@ Play_Draw_skip:
 
     if (this->view.unk_124 != 0) {
         Camera_Update(GET_ACTIVE_CAM(this));
+#if PLATFORM_PSP
+        /* First-person and aiming cameras finish after the player draws.
+         * Replace the early view and skybox samples with the matrices that
+         * the final pass displays, so the next tick starts at that pose. */
+        OotPspFrameInterpolation_SetWorldScope(this->pauseCtx.state == 0 && this->transitionMode == TRANS_MODE_OFF);
+#endif
         View_UpdateViewingMatrix(&this->view);
         this->view.unk_124 = 0;
         if (this->skyboxId && (this->skyboxId != SKYBOX_UNSET_1D) && !this->envCtx.skyboxDisabled) {
             Skybox_UpdateMatrix(&this->skyboxCtx, this->view.eye.x, this->view.eye.y, this->view.eye.z);
         }
+#if PLATFORM_PSP
+        OotPspFrameInterpolation_SetWorldScope(0);
+#endif
     }
 
     Camera_Finish(GET_ACTIVE_CAM(this));

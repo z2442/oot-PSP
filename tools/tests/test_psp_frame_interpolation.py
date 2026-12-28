@@ -7,6 +7,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PORT = ROOT / 'src/port/psp'
+play = (ROOT / 'src/code/z_play.c').read_text()
+late_view = play[play.index('    if (this->view.unk_124 != 0)'):play.index('    Camera_Finish(GET_ACTIVE_CAM(this));', play.index('Play_Draw_skip:'))]
 TEST = r'''
 #include <assert.h>
 #include <math.h>
@@ -40,7 +42,87 @@ static void expect(int slot, float x) {
     OotPspFrameInterpolation_Resolve(arena[slot],value);
     assert(fabsf(value[3][0]-x)<0.001f);
 }
+#define PLATFORM_PSP 1
+#define TRANS_MODE_OFF 0
+#define SKYBOX_UNSET_1D 29
+#define Camera_Update(camera) ((void)0)
+static void record_view(float degrees) {
+    float angle=degrees*0.01745329252f;
+    matrix(arena[22],0);
+    arena[22][0][0]=arena[22][2][2]=cosf(angle);
+    arena[22][0][2]=sinf(angle); arena[22][2][0]=-sinf(angle);
+    OotPspFrameInterpolation_Record(arena[22],arena[22],&siteA);
+}
+#define View_UpdateViewingMatrix(view) record_view(finalEye)
+#define Skybox_UpdateMatrix(ctx,x,y,z) record(23,&state,&siteB,finalEye)
+static void late_camera(float finalEye) {
+    struct {
+        struct { int unk_124; } view;
+        struct { int state; } pauseCtx;
+        struct { int skyboxDisabled; } envCtx;
+        int skyboxId,transitionMode;
+    } play={.view={1},.skyboxId=1}, *this=&play;
+''' + late_view + r'''
+}
+static void check_camera(void) {
+    OotPspFrameInterpolation_Reset();
+    for (int tick=1;tick<=2;tick++) {
+        begin(1,2,3,1);
+        // The initial view still holds the last tick's eye until the player has drawn.
+        record_view(30*(tick-1));
+        record(23,&state,&siteB,30*(tick-1));
+        OotPspFrameInterpolation_SetWorldScope(0);
+        late_camera(30*tick);
+        OotPspFrameInterpolation_End(); submit();
+    }
+    for (int pass=1;pass<=3;pass++) {
+        OotPspFrameInterpolation_SetFraction(pass/3.0f);
+        float view[4][4];
+        memcpy(view,arena[22],sizeof(view));
+        OotPspFrameInterpolation_Resolve(arena[22],view);
+        float yaw=atan2f(view[0][2],view[0][0])*57.29578f;
+        assert(fabsf(yaw-(30+10*pass))<0.2f);
+        expect(23,30+10*pass);
+    }
+}
+static void check_weapon_string(float rotation) {
+    // Rest, draw, release, rebound, settle. The hand keeps moving even
+    // when the string is flat and its local Y basis has zero length.
+    const float stretch[]={0,0,1,0.5f,-0.4f,-0.07f,0.134f,0};
+    OotPspFrameInterpolation_Reset();
+    for (unsigned tick=0;tick<sizeof(stretch)/sizeof(*stretch);tick++) {
+        begin(1,2,3,1);
+        record(24,&actorA,&siteA,3*tick);
+        for (int slot=25;slot<=26;slot++) {
+            matrix(arena[slot],3*tick);
+            float angle=rotation*stretch[tick];
+            arena[slot][0][0]=cosf(angle);
+            arena[slot][0][1]=stretch[tick]*sinf(angle);
+            arena[slot][1][0]=-sinf(angle);
+            arena[slot][1][1]=stretch[tick]*cosf(angle);
+            OotPspFrameInterpolation_Record(arena[slot],arena[slot],&siteB);
+        }
+        // Mark only the weapon string. An ordinary limb must still snap.
+        OotPspFrameInterpolation_MarkWeaponString(arena[25]);
+        OotPspFrameInterpolation_End(); submit();
+        if (!tick) continue;
+        for (int pass=1;pass<=3;pass++) {
+            float value[4][4], t=pass/3.0f;
+            OotPspFrameInterpolation_SetFraction(t);
+            expect(24,3*(tick-1)+pass);
+            expect(25,3*(tick-1)+pass);
+            memcpy(value,arena[25],sizeof(value));
+            OotPspFrameInterpolation_Resolve(arena[25],value);
+            float oldY=stretch[tick-1]*cosf(rotation*stretch[tick-1]);
+            assert(fabsf(value[1][1]-(oldY*(1-t)+arena[25][1][1]*t))<0.00001f);
+            if (stretch[tick]*stretch[tick-1]<=0) expect(26,3*tick);
+        }
+    }
+}
 int main(void) {
+    check_weapon_string(0); // Bow
+    check_weapon_string(-0.2f); // Slingshot
+    check_camera();
     OotPspFrameInterpolation_Reset();
     assert(!OotPspFrameInterpolation_HasSample());
     begin(1,2,0,1);
