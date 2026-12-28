@@ -53,7 +53,7 @@ static void gfx_mark_tri_pipeline_dirty(void) { pipelineDirty=true; }
 struct TriPipelineState {
     struct ColorCombiner* comb;
     float tex_u_scale[2],tex_v_scale[2],tex_u_bias[2],tex_v_bias[2];
-    bool use_alpha,use_texture,use_fog,fog_uses_texture_alpha,texture_tint_colors_corrected,
+    bool simpleShade,use_alpha,use_texture,use_fog,fog_uses_texture_alpha,texture_tint_colors_corrected,
          color_mul_env,color_mul_prim,alpha_mul_env,two_texture_blend,
          two_texture_blend_uses_prim_lod,two_texture_alpha_blend,two_texture_uncompensated_alpha,arrow_glow;
     struct RGBA texture_tint_env_color;
@@ -66,6 +66,23 @@ helpers = function('gfx_prepare_color_multipliers')+function('gfx_dp_set_env_col
 helpers += function('gfx_get_constant_vertex_rgba')
 helpers += function('gfx_initialize_fog_prefix')
 helpers += function('gfx_emit_simple_base_vertex')+function('gfx_emit_simple_vertices')
+# Include the material decision and the inline ME triangle emitter. The test
+# supplies only unmodified three-vertex polygons to that branch.
+decision = source.index('    state->simpleShade =')
+branch = source.index('        if (state->simpleShade && clipped_vertices')
+helpers += r"""
+static bool emit_me(struct LoadedVertex* const* vertices, size_t count, struct TriPipelineState* state) {
+    if (count != 3) return gfx_emit_simple_vertices(vertices, count, state);
+    struct ColorCombiner* comb = state->comb;
+    struct LoadedVertex *v1 = vertices[0], *v2 = vertices[1], *v3 = vertices[2];
+    struct LoadedVertex *v_arr[] = {v1, v2, v3};
+    struct LoadedVertex **clipped_vertices = v_arr;
+""" + source[decision:source.index(';', decision) + 1] + "\n" + source[branch:source.index('} else if', branch)] + r"""
+        return true;
+    }
+    return state->simpleShade && gfx_emit_simple_vertices(vertices, count, state);
+}
+"""
 general = function('gfx_emit_general_vertices')
 loop = general[general.index('    size_t i;'):general.rindex('\n}')]
 emitter = r'''
@@ -143,7 +160,7 @@ int main(void) {
         bool expectedVisible=sBatchHasVisibleFog;
         clear(prefix,priorFog,state.fog_uses_texture_alpha);
         memcpy(initialFog,&buf_vbo_fog,sizeof(initialFog));
-        assert(gfx_emit_simple_vertices(vertices,count,&state));
+        assert(emit_me(vertices,count,&state));
         assert(memcmp(expected,buf_vbo,sizeof(expected))==0);
         if (expectedVisible) assert(memcmp(expectedFog,&buf_vbo_fog,sizeof(expectedFog))==0);
         else assert(memcmp(initialFog,&buf_vbo_fog,sizeof(initialFog))==0);
@@ -162,7 +179,7 @@ int main(void) {
             case 6:comb.vertex_color_source[0]=CC_ENV;break;
             case 7:state.use_alpha=true;comb.vertex_color_source[1]=CC_PRIM;break;
         }
-        assert(!gfx_emit_simple_vertices(vertices,count,&state));
+        assert(!emit_me(vertices,count,&state));
         assert(memcmp(expected,buf_vbo,sizeof(expected))==0);
         assert(memcmp(expectedFog,&buf_vbo_fog,sizeof(expectedFog))==0);
         assert(buf_num_vert==prefix && buf_vbo_len==prefix*sizeof(psp_fast_t));
@@ -230,7 +247,7 @@ int main(void) {
         clear(0,false,state.fog_uses_texture_alpha);
         for (unsigned part=0;part<7;part++) {
             state.color_mul_env=((part+mode)&1)!=0;
-            if (!gfx_emit_simple_vertices(vertices+part*3,3,&state)) general_emit(vertices+part*3,3,&state);
+            if (!emit_me(vertices+part*3,3,&state)) general_emit(vertices+part*3,3,&state);
             if (part<4) {
                 assert(!sBatchHasVisibleFog);
                 unsigned char* fogBytes=(unsigned char*)&buf_vbo_fog;

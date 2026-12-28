@@ -310,6 +310,43 @@ uint32_t clip(void* dest, const void* source, const float* plane, uint32_t count
 """
 
 
+# Exercise the ME world path against the general scalar transform, including
+# load-time state, negative UVs, all six clip bits, fog and signed normals.
+scalar_source += r"""
+#include <assert.h>
+#define GFX_DL_HANDLER
+typedef __typeof__(((Vtx*)0)->v) Vtx_t;
+static struct { struct { uint16_t s, t; } texture_scaling_factor; } rsp;
+""" + "\n".join(re.findall(r"^#define [XYZ]_(?:NEG|POS).*", fast3d, re.M)) + "\n" + c_function("gfx_me_world_vertices") + r"""
+void check_world(const Vtx* src, uint32_t count, float m[4][4], const float p[4][4],
+                 float mul, float offset) {
+    struct LoadedVertex ref[64] = {0}, actual[64] = {0};
+    m[0][3] = m[1][3] = m[2][3] = 0;
+    m[3][3] = 1;
+    struct GfxVfpuTransformState state = { m, p, mul, offset, 1, 1 };
+    rsp.texture_scaling_factor.s = 0xffff;
+    rsp.texture_scaling_factor.t = 0x4567;
+    gfx_transform_vertices_scalar(ref, src, count, &state);
+    gfx_me_world_vertices(actual, src, count, &state, 17);
+    for (unsigned i = 0; i < count; i++) {
+        struct LoadedVertex *v = ref + i;
+        v->w = v->_w;
+        v->u = (int16_t)((src[i].v.tc[0] * 0xffff) >> 16);
+        v->v = (int16_t)((src[i].v.tc[1] * 0x4567) >> 16);
+        v->color.r = v->color.g = v->color.b = 255;
+        v->lighting = 17;
+        if (v->_x < -v->w) v->clip_rej |= X_POS;
+        if (v->_x > v->w) v->clip_rej |= X_NEG;
+        if (v->_y < -v->w) v->clip_rej |= Y_POS;
+        if (v->_y > v->w) v->clip_rej |= Y_NEG;
+        if (v->_z < -v->w) v->clip_rej |= Z_POS;
+        if (v->_z > v->w) v->clip_rej |= Z_NEG;
+    }
+    assert(!memcmp(actual, ref, sizeof(ref)));
+}
+"""
+
+
 def close(a, b):
     return abs(a - b) <= 1e-4 * max(1.0, abs(a), abs(b)) or (math.isnan(a) and math.isnan(b))
 
@@ -344,6 +381,10 @@ with tempfile.TemporaryDirectory(prefix="oot-me-scalar-") as directory:
             for offset in (44, 46, 47, 60, 61, 62, 63):
                 assert e[offset] == a[offset], (label, i, offset, e[offset], a[offset])
 
+    world_rng = random.Random(406)
+    scalar.check_world.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p,
+                                   ctypes.c_float, ctypes.c_float]
+    scalar.check_world.restype = None
     scalar_transforms = 0
     for fog in (0, 1):
         for lighting in (0, 1):
@@ -376,6 +417,8 @@ with tempfile.TemporaryDirectory(prefix="oot-me-scalar-") as directory:
                 compare_vertices(bytes(m.memory[0x1000:0x2000]), bytes(dest), count, 1, "transform")
                 assert bytes(dest)[count*64:] == before[count*64:]
                 scalar_transforms += count
+                world, world_addr = buffer(bytes(world_rng.randrange(256) for _ in range(count * 16 + 16)))
+                scalar.check_world(world_addr, count, mat_address, proj_address, fog_mul32, fog_offset32)
 
     scalar_clips = 0
     for trial in range(400):
@@ -402,6 +445,7 @@ with tempfile.TemporaryDirectory(prefix="oot-me-scalar-") as directory:
         compare_vertices(bytes(m.memory[0x8000:0x8000+64*12]), bytes(dest), expected_count, 1, "clip")
         scalar_clips += 1
 
+print(f"ME affine path: {scalar_transforms} lit and fogged vertices match scalar output byte for byte")
 print(f"ME scalar paths: {scalar_transforms} transformed vertices and {scalar_clips} clipped polygons match the VFPU assembly")
 print("PSP vertex assembly: limb normals, 64-byte stride, alpha/fog and 100 clipped triangles passed")
 print(f"Vertex transform: {transform_cases} exact scalar-reference comparisons passed; aligned matrix load instructions 32 -> 8")

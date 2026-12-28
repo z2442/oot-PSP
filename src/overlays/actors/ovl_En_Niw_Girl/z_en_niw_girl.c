@@ -274,8 +274,8 @@ void EnNiwGirl_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(eyeTextures[this->eyeIndex]));
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnNiwGirlOverrideLimbDraw, NULL, this);
+    SkelAnime_DrawFlexOpaBounded(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                          EnNiwGirlOverrideLimbDraw, NULL, this, 1300);
     func_80033C30(&this->actor.world.pos, &sp4C, 255, play);
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_niw_girl.c", 592);

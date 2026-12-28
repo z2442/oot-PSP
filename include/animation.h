@@ -221,6 +221,19 @@ Gfx* SkelAnime_DrawFlex(struct PlayState* play, void** skeleton, Vec3s* jointTab
 void SkelAnime_DrawFlexOpa(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                            OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, void* arg);
 
+#if OOT_PSP_ME_RENDER
+/* The low half is a radius in local units. An optional single longer limb
+ * uses a one-based matrix slot and a radius rounded up to units of 128. */
+#define SKEL_BOUNDS_EXTENDED(radius, slot, extra) \
+    ((u32)(radius) | (((u32)(slot) + 1) << 16) | ((((u32)(extra) + 127) / 128) << 24))
+void SkelAnime_DrawFlexOpaBounded(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                  OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, void* arg,
+                                  u32 boundsSpec);
+#else
+#define SkelAnime_DrawFlexOpaBounded(play, skel, joints, count, override, post, arg, radius) \
+    SkelAnime_DrawFlexOpa(play, skel, joints, count, override, post, arg)
+#endif
+
 void SkelAnime_DrawLod(struct PlayState* play, void** skeleton, Vec3s* jointTable, OverrideLimbDrawOpa overrideLimbDraw,
                        PostLimbDrawOpa postLimbDraw, void* arg, s32 lod);
 

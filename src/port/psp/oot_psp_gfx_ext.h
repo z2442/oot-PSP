@@ -5,6 +5,11 @@
 
 #define OOT_PSP_HUD_ANCHOR_TAG 0x48554400U
 #define OOT_PSP_VISMONO_TAG 0x4D4F4E4FU
+/* Segment D points to the complete flex pose. The following NOOP carries
+ * the matrix count in w0's low byte. The four bytes of w1 hold an optional
+ * extended radius, its one-based matrix slot, base radius and command span.
+ * Both radii use units of 128 in local coordinates. */
+#define OOT_PSP_FLEX_BOUNDS_CMD 0x464C00U
 #define OOT_PSP_SHADOW_CMD 0x534844U
 #define OOT_PSP_FOG_PROJECTION_CMD 0x464F47U
 

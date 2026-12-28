@@ -49,6 +49,17 @@ def region(name, sections):
 
 
 def transform(text):
+    marker = '    *(.text .stub .text.* .gnu.linkonce.t.*)'
+    # Collect only instructions, leaving jump tables and other data in RAM.
+    if text.count(marker) != 1:
+        raise SystemExit('linkfile.prx layout changed: .text inputs')
+    text = text.replace(marker, '    . = ALIGN(64);\n    __oot_render_code = .;\n' +
+                        inputs('.text .text.*') +
+                        '\n    *(.text.OotPsp_GetExternalAssetRangeSerial .text.OotPsp_IsLoadedNativeExternalAssetRange'
+                        ' .text.OotPspFrameInterpolation_Resolve .text.OotTexture_GetVertexAlpha'
+                        ' .text.OotPsp_MemcpyVfpu .text.OotPspMeRender_UpdateStall'
+                        ' .text.OotPspMeRender_DcacheWritebackRange)' +
+                        '\n    __oot_render_end = .;\n' + marker)
     data = region('data', '.data .data.* .gnu.linkonce.d.* .sdata .sdata.* .gnu.linkonce.s.*')
     bss = region('bss', '.sbss .sbss.* .gnu.linkonce.sb.* .bss .bss.* .gnu.linkonce.b.* COMMON')
 

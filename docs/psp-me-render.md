@@ -11,6 +11,44 @@ production follows mcidclan's
 [gu-shared-list sample](https://github.com/mcidclan/psp-media-engine-custom-core/tree/main/samples/gu-shared-list)
 (MIT license, copyright (c) 2026 mcidclan).
 
+## Renderer instructions in local RAM
+
+At boot and after wake, the worker reserves 192 KiB on its ME-local stack for
+the renderer. The linker groups renderer instructions into a contiguous part
+of the ordinary PRX text section. The ME copies that range once, rebases
+internal MIPS J and JAL destinations, writes back the data cache and invalidates
+the instruction cache before the first call. Relative branches keep their
+original offsets. Calls outside the range and global data still use main RAM.
+The Allegrex fallback always runs the original code.
+
+The interpreter uses branch dispatch because absolute switch tables would
+jump back into main RAM. The ME build also disables the eight-entry native
+mesh cache. In Hyrule Field the lookup and fallback work cost more than the
+cache saved. These changes leave the scene geometry and LCD resolution intact.
+
+Run `python3 tools/tests/test_psp_me_cache_layout.py` after a PSP build to
+check the renderer size and entry point. The ME uses the original code if a
+custom build exceeds the reserved space.
+
+## Visibility of animated models
+
+For selected opaque flex skeletons, the game records a bounds command after
+setting segment D. Joint updates, limb callbacks, focus positions and shadows
+run normally. Each render pass reads the same interpolated matrices used by
+the vertex transform. It skips the model commands only if every transformed
+limb sphere is completely outside a common side of the current frustum.
+The Gerudo guard's glaive uses a separate radius so the guard remains in
+view when the blade crosses a screen edge.
+
+The radius supplied to `SkelAnime_DrawFlexOpaBounded` covers all vertices in
+local model units, including alternate heads and accessories. Only use this
+path for self-contained geometry with load-only segment D transforms. Keep
+the ordinary draw call for models that change projection or leave state
+needed by a later display list. After changing meshes or limb order, run
+`python3 tools/tests/test_psp_flex_bounds.py` against the extracted NTSC 1.0
+objects. The test checks asset bounds and matrix slots and exercises the
+plane test with randomized poses.
+
 ## Frame flow
 
 1. The game builds frame N in `gGfxPools[N & 1]` and submits it.
@@ -99,3 +137,31 @@ Listen for audio dropouts. Watch the log for `ME render disabled`.
 `PSP_ZONE_PROFILE=1` works in both builds. In the ME build, renderer zones
 come only from the Allegrex parts, and `WAIT` includes time spent in
 `Graph_TaskSet00` waiting for the ME.
+
+### Four-scene refresh test
+
+The normal `make psp-port` PRX and EBOOT exclude the benchmark. Build the
+test PRX separately with `make -j8 psp-port-bench`. This target produces
+no EBOOT. Place matching game assets and video.ini in the benchmark
+directory. With host0 mounted at the repository root, 60 FPS and VSync
+enabled, and the PSP using its LCD, run the following commands.
+
+```sh
+pspsh -e 'cd host0:/build/psp-bench/ntsc-1.0/'
+pspsh -e 'ldstart host0:/build/psp-bench/ntsc-1.0/oot-psp-bench.prx --fps-bench'
+python3 tools/psp_fps_bench.py
+```
+
+The argument starts a single four-scene in-memory debug game with 240 simulation
+ticks per scene. It visits Kakariko Village, Gerudo Fortress, daytime
+Castle Town Market as child Link, and Hyrule Field. Omit the argument to
+start the normal game. After Hyrule Field the PSP returns to the title screen
+automatically. Start the reader promptly to capture the first scene.
+
+The reader skips scene changes and warmup, then counts display refreshes
+between triple-buffer submissions. It exits unsuccessfully for missed
+refreshes, extra submissions, a failed buffer switch, less than 360 sampled
+refreshes in any scene, or a simulation count more than two ticks from
+one tick per three refreshes. It checks the previous queued framebuffer
+against actual scanout before the next submission. It also samples scene pixels for color changes between buffers.
+Confirm animated poses and visual correctness separately. Avoid taking screenshots during timed runs.

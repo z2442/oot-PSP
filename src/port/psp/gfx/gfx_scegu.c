@@ -1,6 +1,9 @@
 #define TARGET_SCEGU 1
 #if defined(TARGET_SCEGU) || defined(TARGET_PSP)
 
+#ifdef OOT_PSP_FPS_BENCH
+#include "oot_psp_benchmark.h"
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <malloc.h>
@@ -152,7 +155,7 @@ unsigned int __attribute__((aligned(64))) list[GFX_PSP_COMMAND_LIST_BYTES / size
 
 static void gfx_scegu_start_list(void);
 
-/* 3D/fog uploads live in the cached arena. UI and shadow sprites still use
+/* 3D, fog and RDP sprites use the cached arena. Home menu and shadow sprites use
  * inline uncached allocations. Reserve room for subsequent draw/state commands
  * and fence both kinds of storage before reusing a full list or vertex arena.
  * GE state and the frame/depth buffers persist across direct lists. */
@@ -306,9 +309,11 @@ typedef char FogColorVertex_size_check[(sizeof(FogColorVertex) == 16) ? 1 : -1];
 
 typedef struct VertexColor {
     unsigned short a, b;
-    unsigned long color;
+    uint32_t color;
     unsigned short x, y, z;
 } VertexColor;
+
+_Static_assert(sizeof(VertexColor) == 16 && offsetof(VertexColor, x) == 8, "GU sprite vertex layout");
 
 /* Color combiners retain ShaderProgram pointers, so cache entries must never
  * move or be evicted. Open addressing keeps those pointers stable while
@@ -1799,6 +1804,14 @@ void gfx_scegu_set_lighting(const struct GfxPspLighting* lighting) {
         sceGuEnable(GU_LIGHTING);
         sAppliedLightingEnabled = 1;
     }
+    /* Consecutive materials usually share all lights. Only active slots
+     * contribute to the hardware state. Re-enabling above still matters
+     * after a fog overlay. */
+    if (sAppliedLightingValid && sAppliedLighting.count == lighting->count &&
+        sAppliedLighting.ambient == lighting->ambient &&
+        !memcmp(sAppliedLighting.lights, lighting->lights, lighting->count * sizeof(lighting->lights[0]))) {
+        return;
+    }
     if (!sAppliedLightingValid) {
         sceGuLightMode(GU_SINGLE_COLOR);
         /* Ambient material alpha tracks the per-vertex surface/pass alpha.
@@ -1989,7 +2002,7 @@ static void gfx_scegu_draw_fog_triangles(float buf_vbo[], size_t buf_vbo_len,
 }
 
 void gfx_scegu_draw_triangles_2d(float buf_vbo[], UNUSED size_t buf_vbo_len, UNUSED size_t buf_vbo_num_tris) {
-    VertexColor *quad;
+    VertexColor quad[2] __attribute__((aligned(16)));
     int originX;
     int originY;
 
@@ -1999,9 +2012,9 @@ void gfx_scegu_draw_triangles_2d(float buf_vbo[], UNUSED size_t buf_vbo_len, UNU
         gfx_scegu_apply_shader(get_shader_from_id(get_shader_remap(cur_shader->shader_id)));
     }
 
-    gfx_scegu_reserve_list_memory(sizeof(VertexColor) * 2);
-    quad = sceGuGetMemory(sizeof(VertexColor) * 2);
-    OotPsp_MemcpyVfpu(quad, buf_vbo, sizeof(VertexColor) * 2);
+    /* Finish both corners before uploading. The caller reuses its vertices
+     * for a second texture pass, so keep its coordinates viewport-relative. */
+    memcpy(quad, buf_vbo, sizeof(quad));
 
     /* GU_TRANSFORM_2D bypasses the centered 3D viewport, so apply its origin to screen-space rectangles explicitly. */
     originX = (SCR_WIDTH - (int)gfx_current_dimensions.width) / 2;
@@ -2011,7 +2024,8 @@ void gfx_scegu_draw_triangles_2d(float buf_vbo[], UNUSED size_t buf_vbo_len, UNU
     quad[1].x += originX;
     quad[1].y += originY;
 
-    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, quad);
+    const void* vertices = gfx_scegu_upload_vertices(quad, sizeof(quad));
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, 0, vertices);
 }
 
 static void gfx_scegu_set_mode_geometry(const OotPspVideoMode *mode) {
@@ -2472,9 +2486,35 @@ static void gfx_scegu_present_interlaced(void) {
     sDisplayBuffer = sSecondaryBuffer;
 }
 
+#ifdef OOT_PSP_FPS_BENCH
+static volatile unsigned int sFrameStats[16] __attribute__((aligned(64)));
+
+/* Look for a visible color change after GE completion, starting around
+ * Link and then sampling the wider scene. Exclude the HUD and FPS overlay.
+ * A match everywhere is inconclusive and must not count as a verified pose. */
+static bool gfx_bench_pixels_changed(const void* front, const void* draw, int width, int format) {
+    if (!front || width != BUF_WIDTH || format != sColorPixelFormat) return false;
+    const volatile uint32_t* a = gfx_scegu_vram_cpu_addr(front);
+    const volatile uint32_t* b = gfx_scegu_vram_cpu_addr(draw);
+    const int stride = BUF_WIDTH * sColorPixelSize / 4;
+    const uint32_t mask = format == GU_PSM_8888 ? 0x00ffffffU : 0xffffffffU;
+    for (int pass = 0; pass < 2; ++pass) {
+        const int half = pass ? SCR_WIDTH / 3 : 32;
+        const int step = pass ? 12 : 4;
+        for (int y = pass ? 64 : SCR_HEIGHT / 2; y < SCR_HEIGHT - 60; y += step) {
+            for (int x = SCR_WIDTH / 2 - half; x < SCR_WIDTH / 2 + half; x += step) {
+                const int word = y * stride + x * sColorPixelSize / 4;
+                if ((a[word] ^ b[word]) & mask) return true;
+            }
+        }
+    }
+    return false;
+}
+#endif
+
 static void gfx_scegu_present_triple(int vsync) {
     void *front = NULL;
-    int width, format, i;
+    int width = 0, format = 0, i;
 
     /* Never overwrite a queued scanout target. With three buffers the CPU/GE
      * can render the next frame while this one waits for the next vblank. */
@@ -2487,10 +2527,35 @@ static void gfx_scegu_present_triple(int vsync) {
         sPendingBuffer = NULL;
     }
     sceDisplayGetFrameBuf(&front, &width, &format, PSP_DISPLAY_SETBUF_IMMEDIATE);
-    sceDisplaySetFrameBuf(gfx_scegu_vram_cpu_addr(sDrawBuffer), BUF_WIDTH, sColorPixelFormat,
-                          vsync ? PSP_DISPLAY_SETBUF_NEXTFRAME : PSP_DISPLAY_SETBUF_IMMEDIATE);
+#ifdef OOT_PSP_FPS_BENCH
+    if (gOotPspBenchmark && !gfx_bench_pixels_changed(front, sDrawBuffer, width, format)) {
+        sFrameStats[12]++;
+    }
+#endif
+    int result = sceDisplaySetFrameBuf(gfx_scegu_vram_cpu_addr(sDrawBuffer), BUF_WIDTH, sColorPixelFormat,
+                                       vsync ? PSP_DISPLAY_SETBUF_NEXTFRAME : PSP_DISPLAY_SETBUF_IMMEDIATE);
+    (void)result;
     sDisplayBuffer = sDrawBuffer;
     sPendingBuffer = vsync ? sDrawBuffer : NULL;
+#ifdef OOT_PSP_FPS_BENCH
+    if (gOotPspBenchmark) {
+        /* The pending-buffer fence above has retired the preceding request.
+         * Verify its physical LCD buffer before recording another submission. */
+        uintptr_t scanout = (uintptr_t)front & 0x00FFFFFFU;
+        if (result < 0 || !vsync || scanout != sFrameStats[11] ||
+            scanout == ((uintptr_t)sDrawBuffer & 0x00FFFFFFU)) {
+            sFrameStats[10]++;
+        }
+        sFrameStats[11] = (uintptr_t)sDrawBuffer & 0x00FFFFFFU;
+        unsigned int tick = sceDisplayGetVcount();
+        unsigned int gap = tick - sFrameStats[0];
+        sFrameStats[0] = tick;
+        sFrameStats[1]++;
+        sFrameStats[8] = gOotPspBenchScene;
+        sFrameStats[9] = gOotPspBenchTicks;
+        sFrameStats[2 + (gap < 5 ? gap : 5)]++;
+    }
+#endif
     for (i = 0; i < sColorBufferCount; i++) {
         if (sColorBuffers[i] != sDisplayBuffer && ((uintptr_t)sColorBuffers[i] & 0x00FFFFFFU) != ((uintptr_t)front & 0x00FFFFFFU)) {
             sDrawBuffer = sColorBuffers[i];

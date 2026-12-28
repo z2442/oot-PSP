@@ -668,8 +668,10 @@ void EnGe2_Draw(Actor* thisx, PlayState* play) {
     Gfx_SetupDL_37Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(eyeTextures[this->eyeIndex]));
     func_8002EBCC(&this->actor, play, 0);
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnGe2_OverrideLimbDraw, EnGe2_PostLimbDraw, this);
+    /* Matrix 7 carries the long glaive. Its vertices reach 6989 local units,
+     * while the rest of the model fits a radius of 2048. */
+    SkelAnime_DrawFlexOpaBounded(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                          EnGe2_OverrideLimbDraw, EnGe2_PostLimbDraw, this, SKEL_BOUNDS_EXTENDED(2048, 7, 7100));
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_ge2.c", 1291);
 }

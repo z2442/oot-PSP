@@ -46,7 +46,7 @@ static void gfx_window_psp_get_dimensions(uint32_t* width, uint32_t* height) {
 }
 
 static void gfx_window_psp_handle_events(void) {
-    sceKernelDelayThread(100);
+    /* Controller sampling runs independently. */
 }
 
 static bool gfx_window_psp_start_frame(void) {

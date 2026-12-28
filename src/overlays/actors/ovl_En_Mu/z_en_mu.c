@@ -227,7 +227,7 @@ void EnMu_Draw(Actor* thisx, PlayState* play) {
                                             colors[this->actor.params][i].g, colors[this->actor.params][i].b,
                                             colors[this->actor.params][i].a));
     }
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnMu_OverrideLimbDraw, EnMu_PostLimbDraw, this);
+    SkelAnime_DrawFlexOpaBounded(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                          EnMu_OverrideLimbDraw, EnMu_PostLimbDraw, this, 8600);
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_mu.c", 534);
 }

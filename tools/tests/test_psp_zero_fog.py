@@ -30,6 +30,7 @@ preamble = r'''
 #include <stdio.h>
 #include <string.h>
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #include "gfx_psp_lighting.h"
 static struct GfxPspLighting sBatchLighting;
 static bool sBatchUsesLighting;

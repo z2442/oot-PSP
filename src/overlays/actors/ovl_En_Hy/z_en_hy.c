@@ -1506,8 +1506,8 @@ void EnHy_Draw(Actor* thisx, PlayState* play) {
                 break;
         }
 
-        SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                              EnHy_OverrideLimbDraw, EnHy_PostLimbDraw, &this->actor);
+        SkelAnime_DrawFlexOpaBounded(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                              EnHy_OverrideLimbDraw, EnHy_PostLimbDraw, &this->actor, 4500);
     }
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_hy.c", 2388);

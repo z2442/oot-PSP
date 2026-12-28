@@ -489,8 +489,8 @@ void EnDog_Draw(Actor* thisx, PlayState* play) {
                    colors[PARAMS_GET_S(this->actor.params, 0, 4)].g, colors[PARAMS_GET_S(this->actor.params, 0, 4)].b,
                    colors[PARAMS_GET_S(this->actor.params, 0, 4)].a);
 
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnDog_OverrideLimbDraw, EnDog_PostLimbDraw, this);
+    SkelAnime_DrawFlexOpaBounded(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                          EnDog_OverrideLimbDraw, EnDog_PostLimbDraw, this, 1900);
 
     CLOSE_DISPS(play->state.gfxCtx, "../z_en_dog.c", 994);
 }

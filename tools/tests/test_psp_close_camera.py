@@ -25,7 +25,8 @@ fog_macro = extensions[extensions.index("#define gOotPspSetFogProjection("):exte
 renderer = (ROOT / "src/port/psp/gfx/gfx_fast3d.c").read_text()
 start = renderer.index("static void gfx_set_fog_projection(")
 fog_setter = renderer[start:renderer.index("\n}", start) + 2]
-dispatch = renderer.split("            case G_NOOP:\n", 1)[1].split("                break;", 1)[0]
+dispatch = renderer.split("            case G_NOOP:\n", 1)[1]
+dispatch = dispatch.split("\n            case G_RDPSETOTHERMODE:", 1)[0].rsplit("break;", 1)[0]
 start = renderer.index("        const struct GfxVfpuTransformState transformState = {", renderer.index("static bool gfx_sp_vertex("))
 factors = renderer[start:renderer.index("        };", start) + len("        };")]
 preamble = r'''

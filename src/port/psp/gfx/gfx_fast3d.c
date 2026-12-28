@@ -454,6 +454,9 @@ struct TriPipelineState {
     bool color_mul_env;
     bool color_mul_prim;
     bool alpha_mul_env;
+#if OOT_PSP_ME_RENDER
+    bool simpleShade;
+#endif
     float tex_u_scale[2], tex_v_scale[2];
     float tex_u_bias[2], tex_v_bias[2];
 } __attribute__((aligned(4)));
@@ -1130,6 +1133,28 @@ static uint32_t sCurrentLighting;
 
 static struct GfxWindowManagerAPI *gfx_wapi;
 static struct GfxRenderingAPI *gfx_rapi;
+#if OOT_PSP_ME_RENDER
+static struct GfxRenderingAPI* sOriginalApi;
+static struct GfxRenderingAPI sLocalApi;
+
+void gfx_bind_me_api(uintptr_t local, uintptr_t code, uintptr_t size) {
+    if (local) {
+        sOriginalApi = gfx_rapi;
+        /* The PSP rendering API is a table of 32-bit function pointers. */
+        uintptr_t addresses[sizeof(sLocalApi) / sizeof(uintptr_t)];
+        memcpy(addresses, gfx_rapi, sizeof(addresses));
+        for (unsigned i = 0; i < sizeof(addresses) / sizeof(*addresses); i++) {
+            uintptr_t offset = addresses[i] - code;
+            if (offset < size) addresses[i] = local + offset;
+        }
+        memcpy(&sLocalApi, addresses, sizeof(addresses));
+        gfx_rapi = &sLocalApi;
+    } else if (sOriginalApi) {
+        gfx_rapi = sOriginalApi;
+        sOriginalApi = NULL;
+    }
+}
+#endif
 
 #if GFX_PSP_GE
 static uint8_t psp_texture_stage_buf[256 * 256 * 4] __attribute__((aligned(16)));
@@ -2258,6 +2283,11 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
     hash ^= (size_t)palette_addr >> 4;
 #else
     const bool dynamic_source = false;
+#endif
+#if OOT_PSP_ME_RENDER
+    /* Texture sources often share their lower bits due to tile alignment.
+     * Fold the page number into the bucket before dropping alignment bits. */
+    hash ^= (uintptr_t)orig_addr >> 9;
 #endif
     hash = (hash >> 5) % (2 * GFX_TEXTURE_CACHE_CAPACITY);
     node = &gfx_texture_cache.hashmap[hash];
@@ -3809,6 +3839,12 @@ static void gfx_prepare_tri_pipeline_state(void) {
     state->two_texture_uncompensated_alpha = twoTextureUncompensatedAlpha;
     state->texture_tint_env_color = textureTintEnvColor;
     gfx_prepare_color_multipliers(state);
+#if OOT_PSP_ME_RENDER
+    state->simpleShade = comb->vertex_color_source[0] == CC_SHADE &&
+        (!state->use_alpha || comb->vertex_color_source[1] == CC_SHADE) &&
+        !state->texture_tint_colors_corrected && !state->color_mul_env && !state->color_mul_prim &&
+        !state->alpha_mul_env && !state->two_texture_blend;
+#endif
     for (int i = 0; i < 2; i++) {
         state->tex_u_scale[i] = 0.0f;
         state->tex_v_scale[i] = 0.0f;
@@ -4174,15 +4210,7 @@ static void gfx_apply_modelview_matrix(void) {
     rsp.lights_changed = true;
 }
 
-static GFX_DL_HANDLER void gfx_sp_matrix(uint8_t parameters, const int32_t *addr) {
-    float matrix[4][4] __attribute__((aligned(16)));
-#if GFX_PSP_GE
-    /* Command operands are resolved to native PSP addresses by seg_addr(). */
-    if (addr == NULL) {
-        gfx_log_bad_data_source("matrix", addr, sizeof(Mtx));
-        return;
-    }
-#endif
+static inline void gfx_read_matrix(const int32_t* addr, float matrix[4][4]) {
 #ifndef GBI_FLOATS
     // Original GBI where fixed point matrices are used
     for (int i = 0; i < 4; i++) {
@@ -4195,12 +4223,63 @@ static GFX_DL_HANDLER void gfx_sp_matrix(uint8_t parameters, const int32_t *addr
     }
 #else
     // For a modified GBI where fixed point values are replaced with floats
-    memcpy(matrix, addr, sizeof(matrix));
+    memcpy(matrix, addr, 16 * sizeof(float));
 #endif
 
 #if GFX_PSP_GE
     OotPspFrameInterpolation_Resolve(addr, matrix);
 #endif
+}
+
+#if OOT_PSP_ME_RENDER
+/* Pull each side plane back through the limb matrix. A sphere of radius r
+ * is outside when the signed distance is below -r times the normal length.
+ * Test the actual interpolated pose and projection on every pass. */
+static GFX_DL_HANDLER bool gfx_flex_outside(unsigned count, uint32_t params) {
+    unsigned extended = (params >> 16) & 255;
+    float baseRadius = ((params >> 8) & 255) * 128;
+    float extraRadius = (params >> 24) * 128;
+    const int32_t* matrices = rsp.segments[13];
+    const float (*p)[4] = sClipProjection;
+    unsigned planes = 15;
+
+    if (!count || !baseRadius || extended > count || (extended && !extraRadius) ||
+        !gfx_native_range_contains((uintptr_t)matrices, count * sizeof(Mtx))) return false;
+    for (unsigned limb = 0; limb < count; limb++) {
+        float m[4][4] __attribute__((aligned(16)));
+        float radius = limb + 1 == extended ? extraRadius : baseRadius;
+        gfx_read_matrix(matrices + limb * 16, m);
+        if (m[0][3] != 0 || m[1][3] != 0 || m[2][3] != 0 || m[3][3] != 1) return false;
+        for (unsigned i = 0; i < 4; i++) {
+            if (!(planes & (1u << i))) continue;
+            unsigned col = i >> 1;
+            float sign = (i & 1) ? -1.0f : 1.0f;
+            float x = p[0][3] + sign * p[0][col];
+            float y = p[1][3] + sign * p[1][col];
+            float z = p[2][3] + sign * p[2][col];
+            float w = p[3][3] + sign * p[3][col];
+            float d = m[3][0]*x + m[3][1]*y + m[3][2]*z + w + 1.0f;
+            float a = m[0][0]*x + m[0][1]*y + m[0][2]*z;
+            float b = m[1][0]*x + m[1][1]*y + m[1][2]*z;
+            float c = m[2][0]*x + m[2][1]*y + m[2][2]*z;
+            if (!(d < 0 && d*d > radius*radius*(a*a + b*b + c*c))) planes &= ~(1u << i);
+        }
+        if (!planes) return false;
+    }
+    return true;
+}
+#endif
+
+static GFX_DL_HANDLER void gfx_sp_matrix(uint8_t parameters, const int32_t *addr) {
+    float matrix[4][4] __attribute__((aligned(16)));
+#if GFX_PSP_GE
+    /* Command operands are resolved to native PSP addresses by seg_addr(). */
+    if (addr == NULL) {
+        gfx_log_bad_data_source("matrix", addr, sizeof(Mtx));
+        return;
+    }
+#endif
+    gfx_read_matrix(addr, matrix);
     if (parameters & G_MTX_PROJECTION) {
         /*
          * Pending vertices still use the projection currently installed in the
@@ -4336,6 +4415,52 @@ static bool gfx_lift_floor_decal(struct LoadedVertex* v, const float projection[
     return true;
 }
 
+#if OOT_PSP_ME_RENDER
+/* Affine models in the normal lit, fogged world path have a constant model W.
+ * Keep the model/clip sums in the same order as the general transformation. */
+static GFX_DL_HANDLER void gfx_me_world_vertices(struct LoadedVertex* restrict d, const Vtx* src,
+                                                unsigned count, const struct GfxVfpuTransformState* state,
+                                                uint32_t lighting) {
+    const float (*m)[4] = state->model;
+    const float (*p)[4] = state->projection;
+    const uint32_t scaleS = rsp.texture_scaling_factor.s;
+    const uint32_t scaleT = rsp.texture_scaling_factor.t;
+    for (; count; --count, ++d, ++src) {
+        const Vtx_t* v = &src->v;
+        float x = v->ob[0], y = v->ob[1], z = v->ob[2];
+        float ax = x*m[0][0] + y*m[1][0] + z*m[2][0] + m[3][0];
+        float ay = x*m[0][1] + y*m[1][1] + z*m[2][1] + m[3][1];
+        float az = x*m[0][2] + y*m[1][2] + z*m[2][2] + m[3][2];
+        float cx = ax*p[0][0] + ay*p[1][0] + az*p[2][0] + p[3][0];
+        float cy = ax*p[0][1] + ay*p[1][1] + az*p[2][1] + p[3][1];
+        float cz = ax*p[0][2] + ay*p[1][2] + az*p[2][2] + p[3][2];
+        float cw = ax*p[0][3] + ay*p[1][3] + az*p[2][3] + p[3][3];
+        float fog = cw > 0 ? cz / cw * state->fog_mul + state->fog_offset : 0;
+        d->x = ax;
+        d->y = ay;
+        d->z = az;
+        d->w = cw;
+        d->_x = cx;
+        d->_y = cy;
+        d->_z = cz;
+        d->_w = cw;
+        d->u = (int16_t)((v->tc[0] * scaleS) >> 16);
+        d->v = (int16_t)((v->tc[1] * scaleT) >> 16);
+        d->color = (struct RGBA){255, 255, 255, v->cn[3]};
+        d->fog_alpha = (uint8_t)(int32_t)(fog < 0 ? 0 : fog > 255 ? 255 : fog);
+        d->decal_lifted = 0;
+        d->clip_rej = (cx < -cw ? X_POS : 0) | (cx > cw ? X_NEG : 0) |
+                      (cy < -cw ? Y_POS : 0) | (cy > cw ? Y_NEG : 0) |
+                      (cz < -cw ? Z_POS : 0) | (cz > cw ? Z_NEG : 0);
+        const float nx = (int8_t)v->cn[0], ny = (int8_t)v->cn[1], nz = (int8_t)v->cn[2];
+        for (int i = 0; i < 3; i++) {
+            d->normal[i] = nx*m[0][i] + ny*m[1][i] + nz*m[2][i];
+        }
+        d->lighting = lighting;
+    }
+}
+#endif
+
 static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *vertices) {
 #if !GFX_PSP_GE
     float temp_vec[4] __attribute__((aligned(16)));
@@ -4374,6 +4499,39 @@ static bool gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx *verti
             (geometryMode & G_LIGHTING) != 0,
         };
 
+#if OOT_PSP_ME_RENDER
+        /* Let the scalar path finish each vertex while it is still hot. */
+        if (OotPspMeRender_OnMe() && !(geometryMode & G_TEXTURE_GEN) &&
+            (rdp.other_mode_l & ZMODE_DEC) != ZMODE_DEC) {
+            const float (*m)[4] = transformState.model;
+            if (transformState.lighting_enabled && transformState.fog_enabled &&
+                m[0][3] == 0 && m[1][3] == 0 && m[2][3] == 0 && m[3][3] == 1) {
+                gfx_me_world_vertices(&rsp.loaded_vertices[dest_index], vertices, n_vertices, &transformState, lighting);
+                return true;
+            }
+            const uint32_t scaleS = rsp.texture_scaling_factor.s;
+            const uint32_t scaleT = rsp.texture_scaling_factor.t;
+            for (size_t i = 0; i < n_vertices; ++i) {
+                struct LoadedVertex* d = &rsp.loaded_vertices[dest_index + i];
+                const Vtx_t* v = &vertices[i].v;
+                gfx_transform_vertices_scalar(d, &vertices[i], 1, &transformState);
+                d->lighting = lighting;
+                d->decal_lifted = 0;
+                d->w = d->_w;
+                d->u = (int16_t)((v->tc[0] * scaleS) >> 16);
+                d->v = (int16_t)((v->tc[1] * scaleT) >> 16);
+                if (geometryMode & G_LIGHTING) {
+                    d->color.r = d->color.g = d->color.b = 255;
+                } else {
+                    memcpy(&d->color, v->cn, sizeof(d->color));
+                }
+                d->clip_rej = (d->_x < -d->_w ? X_POS : 0) | (d->_x > d->_w ? X_NEG : 0) |
+                              (d->_y < -d->_w ? Y_POS : 0) | (d->_y > d->_w ? Y_NEG : 0) |
+                              (d->_z < -d->_w ? Z_POS : 0) | (d->_z > d->_w ? Z_NEG : 0);
+            }
+            return true;
+        }
+#endif
         gfx_transform_vertices(&rsp.loaded_vertices[dest_index], vertices, n_vertices, &transformState);
     }
 #endif
@@ -4861,8 +5019,12 @@ static void gfx_sp_triangles(uint32_t packed0, uint32_t packed1, uint8_t triangl
         if (cull_mode != 0) {
             float cross;
 
+#if defined(TARGET_PSP)
+            if (!(clip_flags & (Z_POS | Z_NEG))) {
+#else
             if (clip_flags == 0) {
-                /* Fully visible vertices have positive W, so the homogeneous
+#endif
+                /* Vertices inside the depth range have nonnegative W. The homogeneous
                  * winding test avoids three divides on the common path.  The VFPU
                  * evaluates both projected edge vectors in parallel. */
                 cross = gfx_triangle_cross_homogeneous_vfpu(v1, v2, v3);
@@ -4925,7 +5087,18 @@ static void gfx_sp_triangles(uint32_t packed0, uint32_t packed1, uint8_t triangl
     struct LoadedVertex **clipped_vertices = v_arr;
     size_t clipped_vertices_num = 3;
     /* A triangle clipped against six planes can become a nine-vertex polygon. */
-    if (clip_flags & CLIP_TEST_FLAGS) {
+    bool needsClip = (clip_flags & CLIP_TEST_FLAGS) != 0;
+#if defined(TARGET_PSP)
+    /* The GE scissor handles small X/Y overhangs. Keep the software
+     * clipper for depth crossings and vertices outside the guard band. */
+    if (needsClip && !(clip_flags & (Z_POS | Z_NEG)) && sHudViewportFullscreen &&
+        fabsf(v1->_x) <= 2 * v1->_w && fabsf(v1->_y) <= 2 * v1->_w &&
+        fabsf(v2->_x) <= 2 * v2->_w && fabsf(v2->_y) <= 2 * v2->_w &&
+        fabsf(v3->_x) <= 2 * v3->_w && fabsf(v3->_y) <= 2 * v3->_w) {
+        needsClip = false;
+    }
+#endif
+    if (needsClip) {
         {
             OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_CLIP);
             gfx_clip_single_vert(sClippedVertices, &clipped_vertices_num, v_arr, clip_flags);
@@ -4994,20 +5167,25 @@ static void gfx_sp_triangles(uint32_t packed0, uint32_t packed1, uint8_t triangl
         buf_vbo = gfx_scegu_reserve_batch_vertices(sizeof(psp_fast_t) * GFX_BATCH_VERTEX_CAPACITY);
     }
 #endif
-    bool emittedSimple;
     {
         OOT_PSP_ZONE(OOT_PSP_ZONE_RENDER_EMIT);
-        emittedSimple = gfx_emit_simple_vertices(clipped_vertices, clipped_vertices_num, state);
-        if (!emittedSimple) {
+#if OOT_PSP_ME_RENDER
+        if (state->simpleShade && clipped_vertices == v_arr && state->use_texture &&
+            (!state->use_fog || (!sBatchHasVisibleFog && !(v1->fog_alpha | v2->fog_alpha | v3->fog_alpha)))) {
+            psp_fast_t* out = &buf_vbo[buf_num_vert];
+            for (unsigned i = 0; i < 3; i++) {
+                gfx_emit_simple_base_vertex(&out[i], v_arr[i], true, state->tex_u_scale[0], state->tex_v_scale[0],
+                                            state->tex_u_bias[0], state->tex_v_bias[0]);
+            }
+            buf_num_vert += 3;
+            buf_vbo_len += 3 * sizeof(*out);
+        } else if (!state->simpleShade || !gfx_emit_simple_vertices(clipped_vertices, clipped_vertices_num, state)) {
+#else
+        if (!gfx_emit_simple_vertices(clipped_vertices, clipped_vertices_num, state)) {
+#endif
             gfx_emit_general_vertices(clipped_vertices, clipped_vertices_num, state);
         }
     }
-    if (emittedSimple) {
-        buf_vbo_num_tris += new_tri_count;
-        if (buf_vbo_num_tris >= MAX_BUFFERED) gfx_flush();
-        continue;
-    }
-
     buf_vbo_num_tris += new_tri_count;
     if (buf_vbo_num_tris >= MAX_BUFFERED) {
         gfx_flush();
@@ -5385,6 +5563,12 @@ static void gfx_sp_texture(uint16_t sc, uint16_t tc, uint8_t level, uint8_t tile
     rsp.texture_scaling_factor.t = tc;
 }
 
+/* Snap shared U10.2 edges once. Rounding the scissor origin and height
+ * separately can leave a row between the scene and the letterbox fill. */
+static int gfx_screen_edge_y(int32_t y) {
+    return (y * (int)gfx_current_dimensions.height + 2 * SCREEN_HEIGHT) / (4 * SCREEN_HEIGHT);
+}
+
 static void gfx_dp_set_scissor(uint32_t mode, uint32_t ulx, uint32_t uly, uint32_t lrx, uint32_t lry) {
     _UNUSED(mode);
 
@@ -5401,6 +5585,11 @@ static void gfx_dp_set_scissor(uint32_t mode, uint32_t ulx, uint32_t uly, uint32
         width = (lrx - ulx) / 4.0f * RATIO_Y;
     }
 #endif
+    if (ulx == 0 && lrx == SCREEN_WIDTH * 4 && uly <= lry && lry <= SCREEN_HEIGHT * 4) {
+        int bottom = gfx_screen_edge_y(lry);
+        y = gfx_current_dimensions.height - bottom;
+        height = bottom - gfx_screen_edge_y(uly);
+    }
     struct XYWidthHeight scissor = { x, y, width, height };
 
     if (memcmp(&rdp.scissor, &scissor, sizeof(scissor)) == 0) {
@@ -5537,7 +5726,10 @@ static bool gfx_loaded_texture_matches_static_cache(int loadSlot, const uint8_t*
      * one of these cheap comparisons. */
     if (rdp.textures_changed[loadSlot] || (node == NULL) ||
         (node->texture_addr != sourceAddr) || (node->fmt != rdp.texture_to_load.fmt) ||
-        (node->siz != rdp.texture_to_load.siz) ||
+        /* A block may be transferred as 16-bit words but rendered as 4/8-bit
+         * texels. The render tile specifies the format of the cached image.
+         * A later descriptor or span change still marks it for reimport. */
+        (node->siz != gfx_get_texture_tile(loadSlot)->siz) ||
         (rdp.loaded_texture[loadSlot].addr != sourceAddr) ||
         (rdp.loaded_texture[loadSlot].size_bytes != sizeBytes) ||
         (rdp.loaded_texture[loadSlot].source_size_bytes != sourceSizeBytes) ||
@@ -6436,6 +6628,11 @@ static void gfx_draw_rectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_t lr
         ulyf = 0.0f;
         lrxf = gfx_current_dimensions.width;
         lryf = gfx_current_dimensions.height;
+    } else if (force_full_width) {
+        ulxf = 0.0f;
+        lrxf = gfx_current_dimensions.width;
+        ulyf = gfx_screen_edge_y(uly);
+        lryf = gfx_screen_edge_y(lry);
     } else {
         const float halfWidth = (float)gfx_current_dimensions.width * 0.5f;
         const float halfHeight = (float)gfx_current_dimensions.height * 0.5f;
@@ -6444,17 +6641,12 @@ static void gfx_draw_rectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_t lr
         ulyf = (ulyf / (4.0f * HALF_SCREEN_HEIGHT)) - 1.0f;
         lryf = (lryf / (4.0f * HALF_SCREEN_HEIGHT)) - 1.0f;
 
-        if (force_full_width) {
-            ulxf = 0.0f;
-            lrxf = gfx_current_dimensions.width;
-        } else {
-            ulxf = ulxf / (4.0f * HALF_SCREEN_WIDTH) - 1.0f;
-            lrxf = lrxf / (4.0f * HALF_SCREEN_WIDTH) - 1.0f;
-            ulxf = gfx_adjust_x_for_aspect_ratio(ulxf);
-            lrxf = gfx_adjust_x_for_aspect_ratio(lrxf);
-            ulxf = (ulxf * halfWidth) + halfWidth + hudOffset;
-            lrxf = (lrxf * halfWidth) + halfWidth + hudOffset;
-        }
+        ulxf = ulxf / (4.0f * HALF_SCREEN_WIDTH) - 1.0f;
+        lrxf = lrxf / (4.0f * HALF_SCREEN_WIDTH) - 1.0f;
+        ulxf = gfx_adjust_x_for_aspect_ratio(ulxf);
+        lrxf = gfx_adjust_x_for_aspect_ratio(lrxf);
+        ulxf = (ulxf * halfWidth) + halfWidth + hudOffset;
+        lrxf = (lrxf * halfWidth) + halfWidth + hudOffset;
 
         ulyf = (ulyf * halfHeight) + halfHeight;
         lryf = (lryf * halfHeight) + halfHeight;
@@ -7033,6 +7225,17 @@ static __attribute__((noinline, no_instrument_function)) void *seg_addr(uintptr_
     GfxSegmentAddressCacheEntry* entry;
     void* resolved;
 
+#if OOT_PSP_ME_RENDER && !OOT_PSP_GFX_DIAGNOSTICS
+    /* Dynamic matrices and display-list calls frequently point straight into
+     * a graph pool. Nonzero offsets with known native provenance take priority
+     * over segments 8-B even when an eye texture has rebound the segment. */
+    if ((w1 & 0x00ffffffU) && gfx_addr_is_native(w1) &&
+        w1 != (uintptr_t)&D_01000000 && w1 != PSP_ASSET_SYMBOL_GIDENTITYMTX &&
+        (gfx_is_graph_pool_range(w1, 1) || gfx_is_static_prx_range(w1, 1))) {
+        return (void*)w1;
+    }
+#endif
+
     /* D_01000000 is a native linker symbol used as a stand-in for segment 1,
      * so its result follows segment 1 rather than the pointer's numeric high
      * byte. All other operands depend only on their own possible segment. */
@@ -7045,6 +7248,17 @@ static __attribute__((noinline, no_instrument_function)) void *seg_addr(uintptr_
             globalBase = gSegments[segment];
         }
     }
+
+#if OOT_PSP_ME_RENDER && !OOT_PSP_GFX_DIAGNOSTICS
+    /* Room and object offsets outside the native window are unambiguous.
+     * Adding a direct base is cheaper than probing the address cache. Keep
+     * aliases, chained segments and runtime symbols on the normal path. */
+    if (rspBase && !gfx_addr_is_native(w1) && gfx_addr_is_native(rspBase) &&
+        w1 != PSP_ASSET_SYMBOL_GIDENTITYMTX && w1 != (uintptr_t)&D_01000000) {
+        uintptr_t address = rspBase + (w1 & 0x00FFFFFFU);
+        if (gfx_addr_is_native(address)) return (void*)address;
+    }
+#endif
 
     /* Object display lists reuse small operands such as 0x06000000 with many
      * different segment bases. Hashing only the operand made every object
@@ -7942,6 +8156,14 @@ static void gfx_run_dl(Gfx* cmd) {
             
             // RDP Commands:
             case G_NOOP:
+#if OOT_PSP_ME_RENDER
+                if ((cmd->words.w0 & 0x00ffff00U) == OOT_PSP_FLEX_BOUNDS_CMD) {
+                    if (gfx_flex_outside(cmd->words.w0 & 255, cmd->words.w1)) {
+                        cmd += cmd->words.w1 & 255;
+                    }
+                    break;
+                }
+#endif
                 if ((cmd->words.w0 & 0x00ffffffU) == OOT_PSP_SHADOW_CMD) {
                     gfx_flush();
                     sPendingShadowMask = (const OotPspShadowMask*)seg_addr(cmd->words.w1);

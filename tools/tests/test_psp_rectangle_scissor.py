@@ -33,8 +33,12 @@ preamble = r'''
 #define G_ZBUFFER 1
 #define HALF_SCREEN_WIDTH 160
 #define HALF_SCREEN_HEIGHT 120
-#define SCR_WIDTH 480
-#define SCR_HEIGHT 272
+#define SCREEN_WIDTH 320
+#define SCREEN_HEIGHT 240
+#define RATIO_X (gfx_current_dimensions.width / 320.0f)
+#define RATIO_Y (gfx_current_dimensions.height / 240.0f)
+#define _UNUSED(x) ((void)(x))
+static int SCR_WIDTH, SCR_HEIGHT;
 struct XYWidthHeight { uint16_t x,y,width,height; };
 struct VertexColor { uint16_t x,y; };
 static struct { unsigned width,height; } gfx_current_dimensions={480,272};
@@ -62,15 +66,16 @@ static void gfx_sp_tri1_2d(int a,int b,int c) {
 }
 '''
 tests = r'''
-int main(void) {
+static void check_letterbox(unsigned width, unsigned height) {
     struct XYWidthHeight viewport={10,20,300,200};
-    struct XYWidthHeight full={0,0,480,272};
+    struct XYWidthHeight full={0,0,width,height};
     rdp.viewport=viewport;
     rsp.geometry_mode=0x1234;
-    for (unsigned bar=1;bar<=32;bar++) {
-        unsigned pixels=(bar*272+239)/240;
-        struct XYWidthHeight letterbox={0,pixels,480,272-2*pixels};
-        rdp.scissor=letterbox;
+    for (unsigned bar=0;bar<=32;bar++) {
+        unsigned pixels=(bar*height+120)/240;
+        struct XYWidthHeight letterbox={0,pixels,width,height-2*pixels};
+        gfx_dp_set_scissor(0,0,bar*4,320*4,(240-bar)*4);
+        assert(memcmp(&rdp.scissor,&letterbox,sizeof(letterbox))==0);
         /* Environment_DrawSkyboxFilters fills the screen in one-cycle mode,
          * with the scene's letterbox scissor still active. */
         gfx_draw_rectangle(0,0,319*4,239*4,true,true);
@@ -81,21 +86,29 @@ int main(void) {
         assert(rsp.geometry_mode==0x1234);
         gfx_scegu_set_scissor(letterbox.x,letterbox.y,letterbox.width,letterbox.height);
         int calls=scissor_calls;
-        gfx_scegu_set_viewport(0,0,480,272);
+        gfx_scegu_set_viewport(0,0,width,height);
         assert(scissor_calls==calls);
         /* Gfx_SetupFrame explicitly selects a full scissor for OVERLAY_DISP,
          * so the black fill rectangles must be able to cover both bars. */
-        rdp.scissor=full;
+        gfx_dp_set_scissor(0,0,0,320*4,240*4);
         gfx_draw_rectangle(0,0,320*4,bar*4,false,true);
         assert(memcmp(&drawn_scissor,&full,sizeof(full))==0);
+        assert(rectangle[0].y==0 && rectangle[1].y==sScissorBounds[1]);
         gfx_draw_rectangle(0,(240-bar)*4,320*4,240*4,false,true);
         assert(memcmp(&drawn_scissor,&full,sizeof(full))==0);
+        assert(rectangle[0].y==sScissorBounds[3] && rectangle[1].y==height);
     }
+}
+
+int main(void) {
     // The gameplay minimap and its markers share the same right-anchored
     // scale as HUD buttons across LCD/TV and both aspect settings.
-    const unsigned widths[]={362,480,640,720},heights[]={272,272,480,480};
-    for (unsigned mode=0;mode<4;mode++) {
+    const unsigned widths[]={362,480,640,720,320},heights[]={272,272,480,480,240};
+    for (unsigned mode=0;mode<5;mode++) {
         gfx_current_dimensions.width=widths[mode];gfx_current_dimensions.height=heights[mode];
+        SCR_WIDTH=mode<2 ? 480 : mode<4 ? 720 : 320;
+        SCR_HEIGHT=heights[mode];
+        check_letterbox(widths[mode],heights[mode]);
         float scale=heights[mode]/240.0f;
         aspectScale=(heights[mode]*(4.0f/3))/widths[mode];
         hudOffset=fmaxf(0,(widths[mode]-320*scale)*0.5f);
@@ -120,6 +133,7 @@ with tempfile.TemporaryDirectory(prefix="oot-rectangle-scissor-") as directory:
     path = Path(directory)
     (path / "test.c").write_text(
         preamble
+        + section(interpreter, "static int gfx_screen_edge_y(", "static void gfx_dp_set_texture_image(")
         + section(interpreter, "static void gfx_draw_rectangle(", "#if GFX_PSP_GE\ntypedef struct GfxRectAxisSegment")
         + section(backend, "static void gfx_scegu_set_viewport(", "static void gfx_scegu_set_use_alpha(")
         + tests

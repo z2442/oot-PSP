@@ -13,8 +13,48 @@
 #include "save.h"
 #include "sram.h"
 #include "view.h"
+#ifdef OOT_PSP_FPS_BENCH
+#include <stdbool.h>
+#include "array_count.h"
+#include "scene.h"
+#include "oot_psp_benchmark.h"
+
+static bool TitleSetup_StartBenchmark(TitleSetupState* this) {
+    static const int scenes[] = {
+        ENTR_KAKARIKO_VILLAGE_10, ENTR_GERUDOS_FORTRESS_12, ENTR_MARKET_DAY_0, ENTR_HYRULE_FIELD_0,
+    };
+
+    if (gOotPspBenchScene >= ARRAY_COUNTU(scenes)) {
+        gOotPspBenchmark = 0;
+        gOotPspBenchScene = 0;
+        return false;
+    }
+    gOotPspBenchScene++;
+    gOotPspBenchTicks = 0;
+    gSaveContext.gameMode = GAMEMODE_NORMAL;
+    this->state.running = false;
+    gSaveContext.save.linkAge = gOotPspBenchScene == 3 ? LINK_AGE_CHILD : LINK_AGE_ADULT;
+    Sram_InitDebugSave();
+    SET_EVENTCHKINF(EVENTCHKINF_A3);
+    SET_EVENTCHKINF(EVENTCHKINF_B3);
+    gSaveContext.save.entranceIndex = scenes[gOotPspBenchScene - 1];
+    gSaveContext.nextDayTime = 0x8000;
+    gSaveContext.nextCutsceneIndex = NEXT_CS_INDEX_NONE;
+    gSaveContext.respawnFlag = 0;
+    gSaveContext.save.cutsceneIndex = 0;
+    gSaveContext.save.dayTime = 0x8000;
+    gSaveContext.sceneLayer = 0;
+    SET_NEXT_GAMESTATE(&this->state, Play_Init, PlayState);
+    return true;
+}
+#endif
 
 void TitleSetup_SetupTitleScreen(TitleSetupState* this) {
+#ifdef OOT_PSP_FPS_BENCH
+    if (gOotPspBenchmark && TitleSetup_StartBenchmark(this)) {
+        return;
+    }
+#endif
     gSaveContext.gameMode = GAMEMODE_TITLE_SCREEN;
     this->state.running = false;
     gSaveContext.save.linkAge = LINK_AGE_ADULT;

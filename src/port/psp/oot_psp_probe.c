@@ -15,6 +15,9 @@
 #include "libc64/malloc.h"
 #include "oot_psp_asset_loader.h"
 #include "oot_psp_audio_backend.h"
+#ifdef OOT_PSP_FPS_BENCH
+#include "oot_psp_benchmark.h"
+#endif
 #include "oot_psp_controls.h"
 #include "oot_psp_dve.h"
 #include "oot_psp_home_menu.h"
@@ -32,7 +35,11 @@
 #include <pspprof.h>
 #endif
 
+#ifdef OOT_PSP_FPS_BENCH
+PSP_MODULE_INFO("OOT PSP Benchmark", 0, 1, 0);
+#else
 PSP_MODULE_INFO("OOT PSP Port", 0, 1, 0);
+#endif
 #define OOT_PSP_MAIN_THREAD_PRIORITY 0x20
 PSP_MAIN_THREAD_PRIORITY(OOT_PSP_MAIN_THREAD_PRIORITY);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
@@ -171,9 +178,18 @@ static s32 OotPspSetupCallbacks(void) {
     return sOotPspPowerCallbackReady;
 }
 
+#ifdef OOT_PSP_FPS_BENCH
+int gOotPspBenchmark;
+volatile unsigned gOotPspBenchScene;
+volatile unsigned gOotPspBenchTicks;
+#endif
+
 int main(int argc, char** argv) {
     const char* executablePath = ((argc > 0) && (argv != NULL)) ? argv[0] : NULL;
 
+#ifdef OOT_PSP_FPS_BENCH
+    gOotPspBenchmark = argc > 1 && argv && argv[1] && strcmp(argv[1], "--fps-bench") == 0;
+#endif
     if (!OotPspSuspend_Init()) {
         sceKernelExitGame();
         return 1;

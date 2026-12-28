@@ -93,6 +93,13 @@ def check_render_regions(elf, objects):
     if '__oot_me_render_bss_start' not in symbols:
         print('ME render regions: not an ME-render build')
         return
+    code = int(symbols['__oot_render_code'], 16)
+    end = int(symbols['__oot_render_end'], 16)
+    if code % CACHE_LINE or end % 4 or not code <= int(symbols['gfx_run_body'], 16) < end:
+        raise SystemExit('ME code image must be aligned and contain gfx_run_body')
+    if end - code > 192 * 1024:
+        raise SystemExit('ME code image exceeds the local storage in oot_psp_me_render.h')
+    print(f'ME renderer code fits in local memory ({end - code} bytes)')
     regions = []
     for kind in ('data', 'bss'):
         begin = int(symbols[f'__oot_me_render_{kind}_start'], 16)

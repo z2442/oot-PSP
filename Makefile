@@ -1277,6 +1277,15 @@ PSP_PORT_DEFAULT_BUILD_DIR := build/psp-port-gprof$(PSP_PORT_AUDIO_ME_VARIANT)$(
 else
 PSP_PORT_DEFAULT_BUILD_DIR := build/psp-port$(PSP_PORT_AUDIO_ME_VARIANT)$(PSP_PORT_AUDIO_MIXER_VARIANT)$(PSP_PORT_AUDIO_SRC_VARIANT)$(PSP_PORT_AUDIO_DIAGNOSTICS_VARIANT)$(PSP_PORT_OOTDEBUG_VARIANT)$(PSP_PORT_WAKE_DIAGNOSTICS_VARIANT)$(PSP_PORT_ZONE_PROFILE_VARIANT)$(PSP_PORT_ME_RENDER_VARIANT)/$(VERSION)
 endif
+ifneq ($(filter psp-port-bench,$(MAKECMDGOALS)),)
+ifneq ($(filter-out psp-port-bench,$(MAKECMDGOALS)),)
+$(error Build psp-port-bench separately from other targets)
+endif
+override PSP_PORT_BUILD_DIR := build/psp-bench/$(VERSION)
+PSP_PORT_PRX_NAME := oot-psp-bench
+else
+PSP_PORT_PRX_NAME := oot-psp-port
+endif
 PSP_PORT_BUILD_DIR ?= $(PSP_PORT_DEFAULT_BUILD_DIR)
 PSP_PORT_PSPSDK := $(shell psp-config -p 2>/dev/null)
 PSP_PORT_PREFIX := $(shell psp-config -P 2>/dev/null)
@@ -1541,9 +1550,9 @@ PSP_PORT_BASE_ELF := $(PSP_PORT_BUILD_DIR)/oot-psp-port.base.elf
 PSP_PORT_RUNTIME_PATCH_BLOB := $(PSP_PORT_BUILD_DIR)/oot_psp_runtime_patches.bin
 PSP_PORT_RUNTIME_PATCH_ASM := $(PSP_PORT_BUILD_DIR)/oot_psp_runtime_patches.S
 PSP_PORT_RUNTIME_PATCH_OBJECT := $(PSP_PORT_BUILD_DIR)/oot_psp_runtime_patches.o
-PSP_PORT_PRX_ELF := $(PSP_PORT_BUILD_DIR)/oot-psp-port.prx.elf
+PSP_PORT_PRX_ELF := $(PSP_PORT_BUILD_DIR)/$(PSP_PORT_PRX_NAME).prx.elf
 PSP_PORT_STRIPPED_ELF := $(PSP_PORT_BUILD_DIR)/oot-psp-port.stripped.elf
-PSP_PORT_PRX := $(PSP_PORT_BUILD_DIR)/oot-psp-port.prx
+PSP_PORT_PRX := $(PSP_PORT_BUILD_DIR)/$(PSP_PORT_PRX_NAME).prx
 PSP_PORT_PBP := $(PSP_PORT_BUILD_DIR)/EBOOT.PBP
 PSP_PORT_DVEMGR_SOURCE_DIR := src/port/psp/dvemgr
 PSP_PORT_DVEMGR_BUILD_DIR := $(PSP_PORT_BUILD_DIR)/dvemgr
@@ -1694,9 +1703,18 @@ PSP_PORT_CFLAGS := -G0 -O2 -g3 -Wall -Wextra -Wno-format-security -Wno-unused-pa
 ifneq ($(PSP_PORT_GPROF_ENABLED),)
 PSP_PORT_CFLAGS += -pg -g -fno-omit-frame-pointer -fno-optimize-sibling-calls
 endif
+ifeq ($(PSP_PORT_PRX_NAME),oot-psp-bench)
+PSP_PORT_CFLAGS += -DOOT_PSP_FPS_BENCH=1
+endif
 PSP_PORT_AUDIO_ME_CFLAGS := $(filter-out -pg,$(PSP_PORT_CFLAGS)) $(PSP_AUDIO_ME_OPT_CFLAGS)
 PSP_PORT_AUDIO_CPU_CFLAGS := $(PSP_PORT_CFLAGS) $(PSP_AUDIO_CPU_OPT_CFLAGS)
 PSP_PORT_GFX_HOT_CFLAGS := $(PSP_PORT_CFLAGS) $(PSP_GFX_HOT_OPT_CFLAGS)
+ifneq ($(PSP_PORT_ME_RENDER_ENABLED),)
+# Keep the interpreter dispatch in ME-local code. Absolute jump tables point
+# back into main RAM. The small native mesh cache costs more than it saves
+# on the ME, where most draws still take the ordinary vertex path.
+PSP_PORT_GFX_HOT_CFLAGS += -fno-jump-tables -DOOT_PSP_NATIVE_MESH_ENTRIES=0
+endif
 
 PSP_PORT_LIBS := -L$(PSP_PORT_PSPSDK)/lib -L$(PSP_PORT_PREFIX)/lib -lme-core -lpspdmac -lpspgu -lpspgum -ljpeg -lz \
 	-lpspdisplay -lpspge -lpspfpu -lpspctrl -lpsppower -lpspaudio -lpspdebug -lpspkubridge
@@ -1724,6 +1742,9 @@ PSP_PORT_LDFLAGS := -specs=$(PSP_PORT_PSPSDK)/lib/prxspecs -Wl,-q,-T$(PSP_PORT_L
 	-Wl,-u,ootPspDveImport -Wl,-u,ootPspMeKcallImport \
 	$(PSP_PORT_PSPSDK)/lib/prxexports.o $(PSP_PORT_LIBS)
 endif
+
+.PHONY: psp-port-bench
+psp-port-bench: $(PSP_PORT_PRX) $(PSP_PORT_DVEMGR_PRX)
 
 psp-port: $(PSP_PORT_PBP) $(PSP_PORT_DVEMGR_PRX)
 	@echo "PSP port is up to date: $(PSP_PORT_PBP) and $(PSP_PORT_DVEMGR_PRX)"

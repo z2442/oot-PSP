@@ -112,6 +112,22 @@ void sceGuCopyImage(int psm,int sx,int sy,int w,int h,int srcw,void* src,int dx,
 helpers = ''.join(function(name) for name in ('gfx_scegu_reserve_list_memory',
     'gfx_scegu_sync_texture_cache_service', 'gfx_scegu_sync_texture_cache', 'gfx_scegu_start_list',
     'gfx_scegu_upload_vertices'))
+helpers += backend[backend.index('typedef struct VertexColor {'):backend.index('} VertexColor;')+len('} VertexColor;')]
+helpers += r'''
+#define UNUSED __attribute__((unused))
+#define GU_TEXTURE_16BIT 2
+#define GU_COLOR_8888 28
+#define GU_VERTEX_16BIT 256
+#define GU_TRANSFORM_2D (1<<23)
+#define sceGuDrawArray gfx_psp_submit_draw_array
+#define SCR_WIDTH 480
+#define SCR_HEIGHT 272
+static struct { int width,height; } gfx_current_dimensions={362,272};
+static void gfx_scegu_set_lighting(void* lighting) { assert(!lighting); }
+#define is_shader_enabled(id) 1
+#define gfx_scegu_apply_shader(shader) ((void)0)
+'''
+helpers += function('gfx_scegu_draw_triangles_2d')
 tests = r'''
 static void reset(void) {
     sceGuSync(0,0);gfx_scegu_start_list();updates=0;published=NULL;publishedWords=0;
@@ -281,6 +297,22 @@ int main(void) {
     assert(texDrains==drains+1 && !texGate && published==gu_list->current);
     sceGuSync(0,0);
     unsigned resets=texResets;reset();assert(texResets==resets+1);
+    // Two passes share the input rectangle. The published sprites must each
+    // get the LCD origin once and retain their own texture coordinates.
+    reset();onMe=1;
+    VertexColor corners[2]={{0,0,0xffffffff,0,8,0},{32,32,0xffffffff,362,264,0}};
+    for (unsigned pass=0;pass<2;pass++) {
+        corners[0].a=pass*8;
+        gfx_scegu_draw_triangles_2d((float*)corners,0,1);
+        assert(corners[0].x==0 && corners[1].x==362);
+        assert(uploadCount==pass+1 && published==gu_list->current);
+        VertexColor out[2];
+        memcpy(out,uploads[pass],sizeof(out));
+        assert(out[0].x==59 && out[1].x==421 && out[0].y==8 && out[1].y==264);
+        assert(out[0].a==pass*8 && out[1].b==32 && out[1].color==0xffffffff);
+        assert(gu_list->current[-2]==(0x01000000U|((uintptr_t)uploads[pass]&0xffffffU)));
+    }
+    onMe=0;reset();
     // GE copies into texture storage: 16-bit rows of up to 1024 bytes, then a
     // texture sync and flush, for every storage size the texture manager uses.
     static unsigned char from[262144],to[262144+64];

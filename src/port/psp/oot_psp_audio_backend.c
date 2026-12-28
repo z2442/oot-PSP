@@ -498,6 +498,12 @@ __attribute__((noinline, aligned(4))) void OotPspAudioBackend_RunMe(void) {
     /* Idle time renders frames and converts renderer textures; audio is
      * checked between (and inside) those jobs. */
     gfx_psp_me_tex_me_online();
+#if OOT_PSP_ME_RENDER
+    /* The SDK sets the stack at the top of ME-local RAM on every boot.
+     * Reserve the code here so calls further down the stack cannot reuse it. */
+    u32 renderer[OOT_PSP_ME_CODE_BYTES / sizeof(u32)] __attribute__((aligned(64)));
+    OotPspMeRender_LoadCode(renderer, sizeof(renderer));
+#endif
     OotPspMeRender_MeOnline();
 
     while (sAudioMeState != OOT_PSP_AUDIO_ME_STATE_STOP) {

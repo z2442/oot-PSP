@@ -25,6 +25,7 @@ preamble = r'''
 #include <string.h>
 #include <math.h>
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define F3DEX_GBI_2 1
 #define GFX_DL_HANDLER
 #define MAX_VERTICES 64

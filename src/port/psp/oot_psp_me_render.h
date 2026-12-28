@@ -79,6 +79,11 @@ void OotPspMeRender_WaitIdle(void);
 void OotPspMeRender_ExecuteBody(void* commands);
 
 /* --- ME worker loop (oot_psp_audio_backend.c). --- */
+#if OOT_PSP_ME_RENDER
+/* Backing storage belongs to the ME worker for its entire lifetime. */
+#define OOT_PSP_ME_CODE_BYTES (192U * 1024U)
+void OotPspMeRender_LoadCode(uint32_t* destination, uint32_t capacity);
+#endif
 void OotPspMeRender_MeOnline(void);
 void OotPspMeRender_MeOffline(void);
 /* Runs one queued ME frame if there is one; returns nonzero if it did. */

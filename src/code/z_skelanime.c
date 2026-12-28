@@ -15,6 +15,9 @@
 #include "play_state.h"
 
 #include <string.h>
+#if OOT_PSP_ME_RENDER
+#include "oot_psp_gfx_ext.h"
+#endif
 
 #define ANIM_INTERP 1
 
@@ -406,6 +409,17 @@ void SkelAnime_DrawFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, 
  */
 void SkelAnime_DrawFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                            OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, void* arg) {
+#if OOT_PSP_ME_RENDER
+    SkelAnime_DrawFlexOpaBounded(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, arg, 0);
+}
+
+void SkelAnime_DrawFlexOpaBounded(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                  OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, void* arg,
+                                  u32 boundsSpec) {
+    u32 radius = ((boundsSpec & 0xFFFF) + 127) / 128;
+    Mtx* firstMatrix;
+    Gfx* bounds = NULL;
+#endif
     StandardLimb* rootLimb;
     s32 pad;
     Gfx* newDList;
@@ -425,6 +439,13 @@ void SkelAnime_DrawFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, 
 
     gSPSegment(POLY_OPA_DISP++, 0xD, mtx);
 
+#if OOT_PSP_ME_RENDER
+    firstMatrix = mtx;
+    if (radius && radius <= 255 && dListCount > 0 && dListCount <= 255) {
+        bounds = POLY_OPA_DISP++;
+        gDPNoOp(bounds);
+    }
+#endif
     Matrix_Push();
 
     rootLimb = SEGMENTED_TO_VIRTUAL(skeleton[0]);
@@ -460,6 +481,13 @@ void SkelAnime_DrawFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, 
     }
 
     Matrix_Pop();
+#if OOT_PSP_ME_RENDER
+    /* Keep limb callbacks and interpolation history even on invisible poses. */
+    if (bounds && mtx - firstMatrix == dListCount && POLY_OPA_DISP - bounds <= 256) {
+        bounds->words.w0 = _SHIFTL(G_NOOP, 24, 8) | OOT_PSP_FLEX_BOUNDS_CMD | dListCount;
+        bounds->words.w1 = (boundsSpec & 0xFFFF0000) | (radius << 8) | (POLY_OPA_DISP - bounds - 1);
+    }
+#endif
     CLOSE_DISPS(play->state.gfxCtx, "../z_skelanime.c", 1347);
 }
 

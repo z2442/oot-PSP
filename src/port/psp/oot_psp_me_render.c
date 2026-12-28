@@ -81,7 +81,8 @@ typedef struct OotPspMeRenderMeState {
     jmp_buf* faultJump;
     uint32_t audioFcsr;
     uint32_t frameFcsr;
-    uint8_t pad[64 - 3 * sizeof(uint32_t)];
+    void (*renderBody)(void*);
+    uint8_t pad[64 - 4 * sizeof(uint32_t)];
 } OotPspMeRenderMeState;
 #if UINTPTR_MAX == UINT32_MAX
 _Static_assert((sizeof(OotPspMeRenderMeState) & 63) == 0, "ME render state must fill whole cache lines");
@@ -113,7 +114,17 @@ void OotPspMeRender_DcacheWritebackRange(const void* address, unsigned int size)
     if (!OotPspMeRender_OnMe()) {
         sceKernelDcacheWritebackRange(address, size);
     } else if (!OotPspMeRender_IsUncachedAlias(address) && size != 0) {
+#if OOT_PSP_ME_RENDER && !defined(OOT_PSP_ME_RENDER_TEST)
+        uintptr_t line = (uintptr_t)address & ~63U;
+        const uintptr_t end = (uintptr_t)address + size;
+        OOT_PSP_ME_RENDER_SYNC();
+        for (; line < end; line += 64) {
+            __asm__ volatile("cache 0x1a, 0(%0)\n\tcache 0x1a, 0(%0)" :: "r"(line) : "memory");
+        }
+        OOT_PSP_ME_RENDER_SYNC();
+#else
         meLibDcacheWritebackRange((u32)(uintptr_t)address, size);
+#endif
     }
 }
 
@@ -257,6 +268,46 @@ void OotPspMeRender_MeOffline(void) {
     OOT_PSP_ME_RENDER_SYNC();
 }
 
+#if OOT_PSP_ME_RENDER && !defined(OOT_PSP_ME_RENDER_TEST)
+void gfx_bind_me_api(uintptr_t local, uintptr_t code, uintptr_t size);
+extern const uint32_t __oot_render_code[], __oot_render_end[];
+
+/* Keep hot instruction fetches off the shared memory bus. Only the ME
+ * executes this copy. Global data, function pointers and external calls
+ * continue to refer to the original PRX. Branches are PC-relative, but
+ * J/JAL encode the low 28 bits of their target and need rebasing. */
+void OotPspMeRender_LoadCode(uint32_t* destination, uint32_t capacity) {
+    const uintptr_t source = (uintptr_t)__oot_render_code;
+    const uintptr_t size = (uintptr_t)__oot_render_end - source;
+    const uintptr_t entry = (uintptr_t)gfx_run_body - source;
+    const uintptr_t local = (uintptr_t)destination;
+    const uint32_t addressMask = 0x0FFFFFFFU;
+
+    if (size > capacity || entry >= size || (size & 3U) || (local & 0xF0000000U) != 0x80000000U) {
+        gOotPspMeRenderMeState.renderBody = gfx_run_body;
+        return;
+    }
+    for (uint32_t i = 0; i < size / sizeof(uint32_t); i++) {
+        uint32_t word = __oot_render_code[i];
+        const uint32_t opcode = word >> 26;
+
+        if (opcode == 2 || opcode == 3) {
+            const uint32_t offset = ((word << 2) & addressMask) - (source & addressMask);
+
+            if (offset < size) {
+                word = (word & 0xFC000000U) | (((local + offset) & addressMask) >> 2);
+            }
+        }
+        destination[i] = word;
+    }
+    meLibDcacheWritebackInvalidateAll();
+    OOT_PSP_ME_RENDER_SYNC();
+    meLibIcacheInvalidateAll();
+    OOT_PSP_ME_RENDER_SYNC();
+    gOotPspMeRenderMeState.renderBody = (void (*)(void*))(local + entry);
+}
+#endif
+
 int OotPspMeRender_MePoll(void) {
     jmp_buf fault;
 
@@ -273,8 +324,20 @@ int OotPspMeRender_MePoll(void) {
     OotPspMeRender_WriteFcsr(sMeFrameFcsr);
     sMeFaultJump = &fault;
     if (setjmp(fault) == 0) {
-        gfx_run_body((void*)(uintptr_t)sMailbox->commands);
+        void (*body)(void*) = gOotPspMeRenderMeState.renderBody;
+
+#if OOT_PSP_ME_RENDER && !defined(OOT_PSP_ME_RENDER_TEST)
+        if (body && body != gfx_run_body) {
+            uintptr_t source = (uintptr_t)__oot_render_code;
+            gfx_bind_me_api((uintptr_t)body - ((uintptr_t)gfx_run_body - source), source,
+                            (uintptr_t)__oot_render_end - source);
+        }
+#endif
+        (body != NULL ? body : gfx_run_body)((void*)(uintptr_t)sMailbox->commands);
     }
+#if OOT_PSP_ME_RENDER && !defined(OOT_PSP_ME_RENDER_TEST)
+    gfx_bind_me_api(0, 0, 0);
+#endif
     sMeFaultJump = NULL;
     OotPspMeRender_WriteFcsr(sMeAudioFcsr);
     meLibDcacheWritebackInvalidateAll();

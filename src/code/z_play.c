@@ -1,3 +1,6 @@
+#ifdef OOT_PSP_FPS_BENCH
+#include "oot_psp_benchmark.h"
+#endif
 #include "libc64/malloc.h"
 #include "libc64/qrand.h"
 #include "libu64/debug.h"
@@ -1685,6 +1688,12 @@ void Play_Main(GameState* thisx) {
 
     Play_Draw(this);
 
+#ifdef OOT_PSP_FPS_BENCH
+    if (gOotPspBenchmark && ++gOotPspBenchTicks >= 240) {
+        this->state.running = false;
+        SET_NEXT_GAMESTATE(&this->state, TitleSetup_Init, TitleSetupState);
+    }
+#endif
     PLAY_LOG(4587);
 }
 

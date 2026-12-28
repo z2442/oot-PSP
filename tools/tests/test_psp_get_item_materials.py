@@ -25,6 +25,7 @@ preamble = r'''
 #include <stdio.h>
 #include "gfx_cc.h"
 #define TARGET_PSP 1
+#define GFX_PSP_GE 1
 #define GFX_DL_HANDLER
 ''' + constants + r'''
 struct RGBA { uint8_t r,g,b,a; };
